@@ -1,6 +1,19 @@
 # Manual de instalación y uso — Windows
 
-**proyecto_turboreactor** · Calculadora de propiedades termodinámicas para toberas de turbofán
+**proyecto_turboreactor** · v2.0 MVP Académico Comparativo
+
+Cálculo y análisis termodinámico de flujo compresible de aire en una tobera
+convergente-divergente de un turborreactor de 27,300 lbf de empuje,
+considerando modelos de gas ideal y gas real en condiciones de crucero.
+
+---
+
+## Aviso técnico
+
+> ⚠️ **Este software implementa un modelo isentrópico simplificado.**
+> Los resultados son **aproximaciones académicas** y **no deben utilizarse
+> para certificación aeronáutica, diseño operacional real ni toma de
+> decisiones de seguridad.**
 
 ---
 
@@ -16,13 +29,15 @@
 8. [Activar el entorno virtual en PowerShell](#8-activar-el-entorno-virtual-en-powershell)
 9. [Instalar dependencias](#9-instalar-dependencias)
 10. [Ejecutar la aplicación Streamlit](#10-ejecutar-la-aplicación-streamlit)
-11. [Abrir la app en el navegador](#11-abrir-la-app-en-el-navegador)
-12. [Correr las pruebas con pytest](#12-correr-las-pruebas-con-pytest)
-13. [Exportar resultados en CSV](#13-exportar-resultados-en-csv)
-14. [Variables visualizadas](#14-variables-visualizadas)
-15. [Interpretación de gráficas](#15-interpretación-de-gráficas)
-16. [Actualizar el proyecto con git pull](#16-actualizar-el-proyecto-con-git-pull)
-17. [Problemas comunes y solución](#17-problemas-comunes-y-solución)
+11. [Entradas de la aplicación](#11-entradas-de-la-aplicación)
+12. [Pestañas de la aplicación](#12-pestañas-de-la-aplicación)
+13. [Comparación de modelos de densidad](#13-comparación-de-modelos-de-densidad)
+14. [Punto de muestra](#14-punto-de-muestra)
+15. [Caso de comprobación](#15-caso-de-comprobación)
+16. [Exportar resultados en CSV](#16-exportar-resultados-en-csv)
+17. [Correr las pruebas con pytest](#17-correr-las-pruebas-con-pytest)
+18. [Actualizar el proyecto con git pull](#18-actualizar-el-proyecto-con-git-pull)
+19. [Problemas comunes y solución](#19-problemas-comunes-y-solución)
 
 ---
 
@@ -215,11 +230,10 @@ Deberías ver subcarpetas como `Scripts`, `Lib` e `Include`.
 
 ### Primer uso: habilitar la ejecución de scripts
 
-Windows bloquea la ejecución de scripts por defecto. Ejecuta esto **una sola vez**
-con PowerShell como administrador:
+Windows bloquea la ejecución de scripts por defecto. Ejecuta esto **una sola vez**:
 
 ```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 ```
 
 Escribe `S` (Sí) cuando se solicite confirmación.
@@ -258,14 +272,14 @@ deactivate
 
 ## 9. Instalar dependencias
 
-Con el entorno virtual activo, instala todas las bibliotecas necesarias:
+Con el entorno virtual activo, actualiza pip e instala todas las bibliotecas:
 
 ```powershell
-pip install -r requirements.txt
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
-Verás la descarga e instalación de los paquetes. El proceso puede tardar
-entre 1 y 3 minutos según la velocidad de tu conexión.
+El proceso puede tardar entre 1 y 3 minutos según la velocidad de tu conexión.
 
 ### Verificar la instalación
 
@@ -273,8 +287,7 @@ entre 1 y 3 minutos según la velocidad de tu conexión.
 pip list
 ```
 
-Deberías ver entre los paquetes: `streamlit`, `numpy`, `pandas`, `plotly`,
-`matplotlib` y `pytest`.
+Deberías ver entre los paquetes: `streamlit`, `numpy`, `pandas`, `plotly` y `pytest`.
 
 ---
 
@@ -296,49 +309,214 @@ Verás en la terminal una salida similar a:
 ```
 
 La app se abrirá automáticamente en tu navegador por defecto.
-Si no se abre sola, consulta el paso siguiente.
+Si no se abre sola, consulta la sección [19. Problemas comunes](#19-problemas-comunes-y-solución).
 
 Para **detener** la aplicación, presiona `Ctrl + C` en la terminal.
 
 ---
 
-## 11. Abrir la app en el navegador
+## 11. Entradas de la aplicación
 
-Si el navegador no se abrió automáticamente:
+Una vez en el navegador, el **panel lateral izquierdo** muestra los parámetros
+de entrada. Ingresa los valores y presiona el botón **Calcular**.
 
-1. Abre cualquier navegador (Chrome, Edge, Firefox).
-2. Escribe en la barra de dirección:
+### Rango de presión
 
-```
-http://localhost:8501
-```
+| Parámetro | Descripción | Unidad | Valor por defecto |
+| --------- | ----------- | ------ | ----------------- |
+| Presión total de entrada P₀ | Presión de remanso aguas arriba | kPa | 1 400 |
+| Presión estática de salida | Presión de descarga o contrapresión | kPa | 101.325 |
+| Número de puntos | Puntos de discretización del rango | — | 12 986 |
+| Presión de muestra | Presión del punto de análisis detallado | kPa | 170 |
 
-3. Presiona `Enter`.
+### Condiciones de flujo
 
-### Uso básico de la interfaz
+| Parámetro | Descripción | Unidad | Valor por defecto |
+| --------- | ----------- | ------ | ----------------- |
+| Temperatura total T₀ | Temperatura de remanso en la entrada | K | 1 200 |
+| Empuje del motor F | Empuje en crucero por motor | lbf | 27 300 |
+| Velocidad de crucero v | Velocidad del avión en crucero | km/h | 850 |
 
-Una vez en el navegador:
+> El gasto másico **no se ingresa directamente**. El programa lo estima como
+> ṁ = F/v a partir del empuje y la velocidad de crucero.
 
-1. En el **panel lateral izquierdo**, configura los parámetros de cálculo:
-   - Presión total de entrada P₀ [kPa]
-   - Presión estática de salida [kPa]
-   - Temperatura total T₀ [K]
-   - Gasto másico ṁ [kg/s]
-   - Razón de calores específicos γ
-   - Constante del gas R [J/(kg·K)]
-   - Número de puntos de discretización
+### Propiedades del gas
 
-2. Haz clic en el botón **Calcular**.
+γ = 1.4 y R = 287 J/(kg·K) se usan automáticamente como constantes internas
+del aire seco. No son parámetros configurables en esta versión.
 
-3. Revisa las métricas superiores: Mach máximo, velocidad máxima, densidad
-   inicial, área final y radio equivalente final.
-
-4. Explora las gráficas interactivas de los perfiles termodinámicos y la
-   comparación normalizada de tendencias.
+> **Importante:** usa el **punto decimal** (`.`) para números decimales, nunca
+> la coma. Ejemplo correcto: `101.325`, no `101,325`.
 
 ---
 
-## 12. Correr las pruebas con pytest
+## 12. Pestañas de la aplicación
+
+Después de presionar **Calcular**, los resultados se organizan en seis pestañas:
+
+| Pestaña | Contenido |
+| ------- | --------- |
+| **Resultados principales** | Métricas de resumen (gasto másico, Mach, velocidad, densidad, área, radio) y tabla de primeras 20 filas. |
+| **Perfil termodinámico** | Gráficas de temperatura, velocidad, Mach y densidad ideal vs presión; comparación normalizada de 12 variables. |
+| **Geometría equivalente** | Área y radio vs presión, área y radio vs Mach para los tres modelos, y visualización 3D idealizada de la tobera. |
+| **Comparación de modelos** | Densidad, desviación porcentual, área y radio comparados entre gas ideal, Van der Waals y Beattie-Bridgeman. |
+| **Punto de muestra** | Análisis detallado de la rebanada seleccionada: métricas, tabla de modelos, tablas Newton-Raphson y caso de comprobación. |
+| **Exportación CSV** | Vista previa del DataFrame y botón de descarga del CSV completo. |
+
+### Resultados principales — métricas de resumen
+
+| Métrica | Descripción |
+| ------- | ----------- |
+| Gasto másico estimado [kg/s] | Calculado como ṁ = F/v a partir de los valores ingresados. |
+| Mach máximo | Número de Mach más alto alcanzado en el rango calculado. |
+| Velocidad máxima [m/s] | Velocidad axial máxima del flujo. |
+| Densidad inicial [kg/m³] | Densidad ideal en el punto de remanso (P₀). |
+| Área final [m²] | Área transversal en la sección de salida (modelo ideal). |
+| Radio final [m] | Radio equivalente en la sección de salida (modelo ideal). |
+
+---
+
+## 13. Comparación de modelos de densidad
+
+La pestaña **Comparación de modelos** muestra las diferencias entre los tres
+modelos de ecuación de estado implementados:
+
+### Gas ideal
+
+```
+ρ_ideal = P / (R · T)
+```
+
+Caso de referencia. Válido a presiones moderadas y temperaturas altas donde
+las fuerzas intermoleculares son despreciables.
+
+### Van der Waals
+
+Corrige el gas ideal con un término de atracción intermolecular (a) y un
+volumen excluido (b). La densidad se calcula por Newton-Raphson.
+
+### Beattie-Bridgeman
+
+Ecuación empírica de cinco parámetros con mayor precisión en un rango amplio
+de condiciones. La densidad también se obtiene por Newton-Raphson.
+
+### Desviación porcentual
+
+La aplicación calcula la desviación de cada modelo respecto al gas ideal:
+
+```
+desviación [%] = (ρ_modelo − ρ_ideal) / ρ_ideal × 100
+```
+
+Una desviación pequeña indica que el gas ideal es una buena aproximación en
+ese punto. Desviaciones mayores señalan regiones donde el comportamiento real
+difiere del ideal.
+
+---
+
+## 14. Punto de muestra
+
+La pestaña **Punto de muestra** permite inspeccionar en detalle una rebanada
+específica de la tobera.
+
+### Cómo seleccionar el punto
+
+1. En el panel lateral, ajusta el campo **Presión de muestra [kPa]**.
+   El valor debe estar entre la presión de salida y la presión de entrada.
+2. Presiona **Calcular**.
+3. La app localiza la fila cuya presión sea más cercana al valor indicado.
+
+### Información mostrada
+
+- **Métricas del punto:** presión real encontrada, temperatura estática,
+  velocidad y número de Mach.
+- **Tabla comparativa:** densidad, área y radio calculados con los tres modelos,
+  más las desviaciones porcentuales.
+- **Tablas de iteraciones Newton-Raphson:** para Van der Waals y Beattie-Bridgeman,
+  se muestra cada iteración con el valor de ρₘ, el residuo f(ρₘ), la derivada
+  y el error de convergencia.
+
+---
+
+## 15. Caso de comprobación
+
+La pestaña **Punto de muestra** incluye una sección de verificación automática
+contra los valores de referencia de la Tabla 8 del documento del proyecto.
+
+### Parámetros del caso de referencia
+
+Para activar la verificación, configura exactamente estos valores en el panel lateral:
+
+| Parámetro | Valor |
+| --------- | ----- |
+| Presión de entrada P₀ | 220 kPa |
+| Presión de salida | 101.325 kPa |
+| Temperatura de entrada T₀ | 873 K |
+| Empuje F | 27 300 lbf |
+| Velocidad de crucero v | 850 km/h |
+| Presión de muestra | 170 kPa |
+
+### Valores esperados
+
+| Variable | Valor esperado |
+| -------- | -------------- |
+| Gasto másico ṁ | 514.32 kg/s |
+| Temperatura estática T | 811.00 K |
+| Velocidad del aire V | 353.01 m/s |
+| Número de Mach M | 0.6184 |
+| Densidad ideal ρ_ideal | 0.73041 kg/m³ |
+| Densidad Van der Waals ρ_VdW | 0.73011 kg/m³ |
+| Densidad Beattie-Bridgeman ρ_BB | 0.72992 kg/m³ |
+
+Si los parámetros no coinciden con el caso de referencia, la app mostrará un
+aviso indicando los valores correctos. Al coincidir, muestra una tabla con el
+estado (**OK** / **Revisar**) para cada variable.
+
+> Si los parámetros actuales no coinciden, la app mostrará el mensaje:
+> "Para ejecutar esta validación, use los parámetros de referencia indicados arriba."
+
+---
+
+## 16. Exportar resultados en CSV
+
+1. Ejecuta la app y presiona **Calcular**.
+2. Ve a la pestaña **Exportación CSV**.
+3. Haz clic en el botón **Descargar CSV completo**.
+4. El archivo `turbofan_nozzle_results.csv` se guardará en `C:\Users\<tu_usuario>\Downloads`.
+
+### Columnas del archivo exportado (selección principal)
+
+| Columna | Descripción | Unidad |
+| ------- | ----------- | ------ |
+| `pressure_kpa` | Presión estática local | kPa |
+| `static_temperature_k` | Temperatura estática | K |
+| `velocity_m_s` | Velocidad del flujo | m/s |
+| `mach_number` | Número de Mach local | — |
+| `density_ideal_kg_m3` | Densidad — modelo gas ideal | kg/m³ |
+| `density_vdw_kg_m3` | Densidad — Van der Waals | kg/m³ |
+| `density_bb_kg_m3` | Densidad — Beattie-Bridgeman | kg/m³ |
+| `flow_area_ideal_m2` | Área transversal — gas ideal | m² |
+| `flow_area_vdw_m2` | Área transversal — Van der Waals | m² |
+| `flow_area_bb_m2` | Área transversal — Beattie-Bridgeman | m² |
+| `radius_ideal_m` | Radio equivalente — gas ideal | m |
+| `radius_vdw_m` | Radio equivalente — Van der Waals | m |
+| `radius_bb_m` | Radio equivalente — Beattie-Bridgeman | m |
+| `vdw_density_deviation_percent` | Desviación densidad VdW vs ideal | % |
+| `bb_density_deviation_percent` | Desviación densidad BB vs ideal | % |
+
+> La primera fila (punto de remanso, M = 0) tiene área y radio = `NaN` en
+> todos los modelos porque la velocidad es cero y el área es indefinida.
+
+### Abrir el CSV en Excel
+
+1. Abre Excel.
+2. **Datos** → **Obtener datos** → **Desde archivo** → **Desde texto o CSV**.
+3. Selecciona el archivo descargado.
+4. Verifica que el delimitador sea **coma** y haz clic en **Cargar**.
+
+---
+
+## 17. Correr las pruebas con pytest
 
 Las pruebas unitarias verifican que todas las funciones de cálculo producen
 resultados correctos.
@@ -352,11 +530,12 @@ pytest tests/
 # Ejecutar con detalle (nombre de cada prueba)
 pytest tests/ -v
 
-# Ejecutar solo las pruebas de una función específica
+# Filtrar por función o modelo
 pytest tests/ -k "density"
 pytest tests/ -k "mach"
-pytest tests/ -k "pressure_ratio"
-pytest tests/ -k "results_table"
+pytest tests/ -k "beattie"
+pytest tests/ -k "van_der_waals"
+pytest tests/ -k "mass_flow"
 ```
 
 ### Resultado esperado
@@ -364,140 +543,16 @@ pytest tests/ -k "results_table"
 ```
 ========================= test session starts ==========================
 platform win32 -- Python 3.12.3, pytest-8.x.x
-collected XX items
+collected 207 items
 
-tests/test_calculations.py ................................  [100%]
+tests/test_calculations.py ............................  [100%]
 
-========================== XX passed in X.XXs ==========================
+========================== 207 passed in X.XXs ==========================
 ```
 
-Si alguna prueba falla, pytest mostrará el nombre de la prueba, el valor
-esperado y el valor obtenido para facilitar el diagnóstico.
-
 ---
 
-## 13. Exportar resultados en CSV
-
-1. Ejecuta la app y presiona **Calcular** con los parámetros deseados.
-2. Desplázate hacia abajo hasta el botón **Descargar CSV completo**.
-3. Haz clic en el botón.
-4. El archivo `turbofan_nozzle_results.csv` se guardará en la carpeta
-   de descargas de tu navegador (por defecto `C:\Users\<tu_usuario>\Downloads`).
-
-### Columnas del archivo exportado
-
-| Columna | Descripción | Unidad |
-| ------- | ----------- | ------ |
-| `pressure_kpa` | Presión estática local P | kPa |
-| `static_temperature_k` | Temperatura estática local T | K |
-| `speed_of_sound_m_s` | Velocidad del sonido local a | m/s |
-| `velocity_m_s` | Velocidad del flujo V | m/s |
-| `mach_number` | Número de Mach local M | — |
-| `density_kg_m3` | Densidad del gas ρ | kg/m³ |
-| `flow_area_m2` | Área transversal de flujo A | m² |
-| `radius_m` | Radio equivalente de sección circular R | m |
-
-> La primera fila tiene `flow_area_m2 = NaN` y `radius_m = NaN` porque en
-> P = P₀ el fluido está en reposo (M = 0, V = 0) y el área es físicamente
-> indefinida. Estas filas deben omitirse al analizar la geometría.
-
-### Abrir el CSV en Excel
-
-1. Abre Excel.
-2. **Datos** → **Obtener datos** → **Desde archivo** → **Desde texto o CSV**.
-3. Selecciona el archivo descargado.
-4. Verifica que el delimitador sea **coma** y haz clic en **Cargar**.
-
----
-
-## 14. Variables visualizadas
-
-> **Nota:** Las variables se calculan mediante relaciones isentrópicas
-> simplificadas para flujo compresible. Los resultados representan el límite
-> teórico de un gas caloricamente perfecto sin pérdidas.
-
-La aplicación calcula y grafica las siguientes variables en cada punto del
-rango de presiones especificado:
-
-| Variable | Símbolo | Descripción | Unidad |
-| -------- | ------- | ----------- | ------ |
-| Presión estática | P | Presión termodinámica local del gas. Es el eje x de todas las gráficas de perfil; disminuye conforme el gas se expande hacia la salida. | kPa |
-| Número de Mach | M | Relación entre la velocidad del flujo y la velocidad local del sonido. Cuantifica el régimen de compresibilidad: subsónico (M < 1) o supersónico (M > 1). | — |
-| Velocidad | V | Velocidad axial del flujo obtenida de la caída de entalpía entre el estado total y el estático. Aumenta al disminuir la presión. | m/s |
-| Densidad | ρ | Masa por unidad de volumen del gas, calculada mediante la ley del gas ideal. Disminuye al expandirse el gas. | kg/m³ |
-| Área de flujo | A | Sección transversal necesaria para que el gasto másico especificado sea consistente con la ecuación de continuidad `A = ṁ / (ρ V)`. | m² |
-| Radio equivalente | R | Radio de una sección circular de área igual al área de flujo calculada. **El radio equivalente se calcula suponiendo una sección transversal circular:** `R = √(A / π)`. | m |
-
-### Nota sobre el punto inicial
-
-En la primera fila (P = P₀) el fluido está en reposo: M = 0 y V = 0.
-En ese punto el área de flujo y el radio equivalente son físicamente
-indefinidos y aparecen como `NaN` tanto en la tabla como en las gráficas.
-
----
-
-## 15. Interpretación de gráficas
-
-La aplicación genera dos tipos de visualizaciones: gráficas individuales de
-perfil y una gráfica comparativa normalizada.
-
-### Gráficas de perfil individual
-
-Cada gráfica muestra cómo evoluciona una variable termodinámica en función
-de la presión estática local. El eje x siempre es la presión [kPa],
-que decrece de izquierda a derecha conforme el gas se expande.
-
-| Gráfica | Qué representa |
-| ------- | -------------- |
-| **Presión vs Velocidad** | La velocidad aumenta al caer la presión: la entalpía de remanso se convierte en energía cinética. |
-| **Presión vs Número de Mach** | El Mach crece monótonamente; cruza M = 1 si la tobera está ahogada. |
-| **Presión vs Temperatura estática** | La temperatura cae junto con la presión por la expansión isentrópica. |
-| **Presión vs Densidad** | La densidad decrece siguiendo la ley del gas ideal a temperatura decreciente. |
-| **Presión vs Área de flujo** | El área puede disminuir (tobera convergente subsónica) o aumentar (divergente supersónica) según el régimen. |
-| **Radio equivalente vs presión** | Evolución del radio de la sección circular equivalente. Sigue la misma tendencia que el área porque `R = √(A / π)`: al aumentar A, R aumenta proporcionalmente. |
-
-### Por qué el radio sigue una tendencia similar al área
-
-El radio equivalente es una transformación monotóna del área:
-
-```math
-R = √(A / π)
-```
-
-Dado que la raíz cuadrada es una función estrictamente creciente, R crece
-siempre que A crece y decrece siempre que A decrece. La forma de la curva
-es la misma; solo cambia la escala del eje y (de m² a m). Esto permite al
-ingeniero leer directamente el diámetro requerido en cada sección sin
-necesidad de calcular manualmente la raíz.
-
-### Gráfica de comparación normalizada de tendencias
-
-Esta gráfica superpone todas las variables en un único eje aplicando
-normalización **min-max** a cada columna:
-
-```math
-valor_norm = (valor − mín) / (máx − mín)
-```
-
-El resultado de cada variable queda en el rango [0, 1], lo que permite
-comparar tendencias y correlaciones independientemente de las unidades
-originales (kPa, K, m/s, kg/m³, m², m).
-
-**Cuándo es útil:**
-
-- Identificar qué variables crecen o decrecen juntas al expandirse el gas.
-- Detectar anomalías en el perfil (por ejemplo, un área que no decrece
-  cuando se esperaría que lo hiciera).
-- Comparar visualmente la pendiente de cada propiedad a lo largo del rango
-  de presiones sin que las diferencias de escala distorsionen la lectura.
-
-> La gráfica normalizada **no** conserva las unidades originales ni permite
-> leer valores absolutos. Úsala solo para análisis de tendencias; para
-> valores numéricos, consulta la tabla de resultados o el CSV exportado.
-
----
-
-## 16. Actualizar el proyecto con git pull
+## 18. Actualizar el proyecto con git pull
 
 Cuando el repositorio tenga cambios nuevos, actualiza tu copia local con:
 
@@ -518,7 +573,7 @@ Si se agregaron nuevas dependencias, vuelve a instalarlas:
 pip install -r requirements.txt
 ```
 
-Si se modificaron pruebas o código, verifica que todo sigue funcionando:
+Verifica que todo sigue funcionando:
 
 ```powershell
 pytest tests/ -v
@@ -526,7 +581,30 @@ pytest tests/ -v
 
 ---
 
-## 17. Problemas comunes y solución
+## 19. Problemas comunes y solución
+
+### El entorno virtual no se activa
+
+**Síntoma**
+
+```
+.venv\Scripts\Activate.ps1 : No se puede cargar el archivo porque la ejecución
+de scripts está deshabilitada en este sistema.
+```
+
+**Solución**
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+```
+
+Si no tienes permisos de administrador, usa solo para la sesión actual:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+```
+
+---
 
 ### `python` no se reconoce como comando
 
@@ -535,10 +613,6 @@ pytest tests/ -v
 ```
 python : El término 'python' no se reconoce...
 ```
-
-**Causa**
-
-Python no fue agregado al PATH durante la instalación.
 
 **Solución**
 
@@ -555,68 +629,7 @@ py -m venv .venv
 
 ---
 
-### PowerShell bloquea la activación del entorno virtual
-
-**Síntoma**
-
-```
-.venv\Scripts\Activate.ps1 : No se puede cargar el archivo porque la ejecución
-de scripts está deshabilitada en este sistema.
-```
-
-**Solución**
-
-Ejecuta en PowerShell (puede requerir abrir como administrador):
-
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-```
-
-Si no tienes permisos de administrador, usa solo para la sesión actual:
-
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-```
-
----
-
-### `streamlit` no se reconoce después de instalar
-
-**Síntoma**
-
-```
-streamlit : El término 'streamlit' no se reconoce...
-```
-
-**Causa**
-
-El entorno virtual no está activado.
-
-**Solución**
-
-```powershell
-.venv\Scripts\Activate.ps1
-streamlit run app.py
-```
-
-Verifica que el prompt muestre el prefijo `(.venv)` antes de ejecutar cualquier
-comando del proyecto.
-
----
-
-### La app no abre el navegador automáticamente
-
-**Solución**
-
-Abre manualmente el navegador y navega a:
-
-```
-http://localhost:8501
-```
-
----
-
-### Error `ModuleNotFoundError` al ejecutar la app o las pruebas
+### Faltan dependencias — `ModuleNotFoundError`
 
 **Síntoma**
 
@@ -626,14 +639,17 @@ ModuleNotFoundError: No module named 'streamlit'
 
 **Causa**
 
-Las dependencias no están instaladas en el entorno activo.
+Las dependencias no están instaladas en el entorno activo o el entorno no está activado.
 
 **Solución**
 
 ```powershell
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
+
+Verifica que el prompt muestre el prefijo `(.venv)` antes de ejecutar cualquier
+comando del proyecto.
 
 ---
 
@@ -657,6 +673,41 @@ Luego abre `http://localhost:8502` en el navegador.
 
 ---
 
+### La app no abre el navegador automáticamente
+
+**Solución**
+
+Abre manualmente el navegador (Chrome, Edge o Firefox) y navega a:
+
+```
+http://localhost:8501
+```
+
+---
+
+### Error por usar coma decimal en lugar de punto decimal
+
+**Síntoma**
+
+La app muestra un error de validación al ingresar un valor como `101,325`.
+
+**Causa**
+
+Los campos numéricos de Streamlit usan el **punto** como separador decimal,
+independientemente de la configuración regional de Windows.
+
+**Solución**
+
+Usa siempre el punto decimal al ingresar valores:
+
+| Incorrecto | Correcto |
+| ---------- | -------- |
+| `101,325` | `101.325` |
+| `1.400,0` | `1400.0` |
+| `0,001` | `0.001` |
+
+---
+
 ### `pytest` no encuentra los módulos de `src/`
 
 **Síntoma**
@@ -664,10 +715,6 @@ Luego abre `http://localhost:8502` en el navegador.
 ```
 ModuleNotFoundError: No module named 'src'
 ```
-
-**Causa**
-
-pytest no está ejecutándose desde la raíz del proyecto.
 
 **Solución**
 
@@ -702,3 +749,20 @@ git reset --hard origin/main
 
 Si tienes cambios que quieres conservar, consulta con el responsable del
 proyecto antes de resolver el conflicto.
+
+---
+
+## Créditos
+
+| Campo | Detalle |
+| ----- | ------- |
+| **Institución** | Instituto Politécnico Nacional |
+| **Escuela** | ESIME Azcapotzalco |
+| **Carrera** | Ingeniería Mecánica |
+| **Periodo** | 2026-1 |
+| **Versión** | v2.0 MVP Académico Comparativo |
+
+| Nombre | Rol |
+| ------ | --- |
+| Pérez López José Raúl | Desarrollo y análisis |
+| Escobedo Guerrero Oscar David | Desarrollo y análisis |

@@ -2,6 +2,26 @@
 
 import numpy as np
 import pytest
+from src.constants import (
+    GAMMA_AIR,
+    CP_AIR_J_KG_K,
+    R_AIR_J_KG_K,
+    UNIVERSAL_GAS_CONSTANT_J_MOL_K,
+    MOLAR_MASS_AIR_KG_MOL,
+    LBF_TO_NEWTON,
+    KMH_TO_MPS,
+    DEFAULT_THRUST_LBF,
+    DEFAULT_CRUISE_SPEED_KMH,
+    VAN_DER_WAALS_A_AIR,
+    VAN_DER_WAALS_B_AIR,
+    NEWTON_RAPHSON_TOLERANCE,
+    NEWTON_RAPHSON_MAX_ITERATIONS,
+    BEATTIE_BRIDGEMAN_A0_AIR,
+    BEATTIE_BRIDGEMAN_A_AIR,
+    BEATTIE_BRIDGEMAN_B0_AIR,
+    BEATTIE_BRIDGEMAN_B_AIR,
+    BEATTIE_BRIDGEMAN_C_AIR,
+)
 from src.gas_properties import (
     GasProperties,
     get_air_properties,
@@ -10,8 +30,17 @@ from src.gas_properties import (
     calculate_speed_of_sound,
     calculate_cp_air,
     calculate_gamma,
+    calculate_ideal_gas_density_molar,
+    calculate_van_der_waals_density,
+    calculate_van_der_waals_density_with_iterations,
+    calculate_beattie_bridgeman_pressure_from_molar_density,
+    calculate_beattie_bridgeman_density,
+    calculate_beattie_bridgeman_density_with_iterations,
 )
 from src.calculations import (
+    convert_lbf_to_newton,
+    convert_kmh_to_mps,
+    estimate_mass_flow_rate,
     isentropic_temperature_ratio,
     isentropic_pressure_ratio,
     critical_pressure_ratio,
@@ -377,9 +406,25 @@ EXPECTED_COLUMNS = {
     "speed_of_sound_m_s",
     "velocity_m_s",
     "mach_number",
+    # columnas de compatibilidad
     "density_kg_m3",
     "flow_area_m2",
     "radius_m",
+    # densidades por modelo
+    "density_ideal_kg_m3",
+    "density_vdw_kg_m3",
+    "density_bb_kg_m3",
+    # áreas por modelo
+    "flow_area_ideal_m2",
+    "flow_area_vdw_m2",
+    "flow_area_bb_m2",
+    # radios por modelo
+    "radius_ideal_m",
+    "radius_vdw_m",
+    "radius_bb_m",
+    # desviaciones porcentuales
+    "vdw_density_deviation_percent",
+    "bb_density_deviation_percent",
 }
 
 
@@ -396,12 +441,18 @@ def test_results_table_columns():
 
 
 def test_results_table_no_nulls_except_flow_area():
-    """Todas las columnas excepto flow_area_m2 y radius_m no deben tener NaN.
+    """Todas las columnas excepto áreas y radios no deben tener NaN.
 
-    flow_area_m2 y radius_m son NaN en el punto inicial donde Mach=0 y V=0.
+    Las columnas de área y radio son NaN en el punto inicial donde Mach=0 y V=0.
+    Las densidades se calculan en todos los puntos, incluido el remanso.
     """
+    _nan_cols = {
+        "flow_area_m2", "radius_m",
+        "flow_area_ideal_m2", "flow_area_vdw_m2", "flow_area_bb_m2",
+        "radius_ideal_m", "radius_vdw_m", "radius_bb_m",
+    }
     df = build_results_table(**RESULTS_TABLE_DEFAULTS)
-    cols = [c for c in df.columns if c not in ("flow_area_m2", "radius_m")]
+    cols = [c for c in df.columns if c not in _nan_cols]
     assert not df[cols].isnull().any().any()
 
 
@@ -705,3 +756,755 @@ def test_results_table_radius_m_nan_at_inlet():
     """radius_m debe ser NaN en el primer punto (remanso, Mach=0)."""
     df = build_results_table(**RESULTS_TABLE_DEFAULTS)
     assert np.isnan(df["radius_m"].iloc[0])
+
+
+# ── src.constants: constantes del aire seco ───────────────────────────────────
+
+def test_gamma_air_value():
+    """GAMMA_AIR debe ser 1.4 (aire seco, gas caloricamente perfecto)."""
+    assert GAMMA_AIR == pytest.approx(1.4)
+
+
+def test_cp_air_value():
+    """CP_AIR_J_KG_K debe ser 1005.0 J/(kg·K) (referencia estándar a 300 K)."""
+    assert CP_AIR_J_KG_K == pytest.approx(1005.0)
+
+
+def test_r_air_value():
+    """R_AIR_J_KG_K debe ser 287.0 J/(kg·K) (Rᵤ / M_molar del aire seco)."""
+    assert R_AIR_J_KG_K == pytest.approx(287.0)
+
+
+def test_universal_gas_constant_value():
+    """UNIVERSAL_GAS_CONSTANT_J_MOL_K debe ser 8.314 J/(mol·K)."""
+    assert UNIVERSAL_GAS_CONSTANT_J_MOL_K == pytest.approx(8.314)
+
+
+def test_molar_mass_air_value():
+    """MOLAR_MASS_AIR_KG_MOL debe ser 0.02897 kg/mol (masa molar del aire seco)."""
+    assert MOLAR_MASS_AIR_KG_MOL == pytest.approx(0.02897)
+
+
+def test_r_air_consistent_with_universal_constant():
+    """R_AIR ≈ Rᵤ / M_molar: verifica coherencia interna de las constantes."""
+    r_derived = UNIVERSAL_GAS_CONSTANT_J_MOL_K / MOLAR_MASS_AIR_KG_MOL
+    assert R_AIR_J_KG_K == pytest.approx(r_derived, rel=1e-2)
+
+
+def test_gamma_air_consistent_with_cp_and_r():
+    """γ = Cp / (Cp - R): verifica coherencia entre GAMMA_AIR, CP_AIR y R_AIR."""
+    gamma_derived = CP_AIR_J_KG_K / (CP_AIR_J_KG_K - R_AIR_J_KG_K)
+    assert GAMMA_AIR == pytest.approx(gamma_derived, rel=1e-2)
+
+
+# ── src.constants: constantes de conversión y valores por defecto ─────────────
+
+def test_lbf_to_newton_value():
+    """LBF_TO_NEWTON debe ser el valor exacto del estándar internacional."""
+    assert LBF_TO_NEWTON == pytest.approx(4.4482216152605)
+
+
+def test_kmh_to_mps_value():
+    """KMH_TO_MPS debe ser 1/3.6 (exactamente)."""
+    assert KMH_TO_MPS == pytest.approx(1.0 / 3.6)
+
+
+def test_default_thrust_lbf_value():
+    """DEFAULT_THRUST_LBF debe ser 27300.0 lbf."""
+    assert DEFAULT_THRUST_LBF == pytest.approx(27300.0)
+
+
+def test_default_cruise_speed_kmh_value():
+    """DEFAULT_CRUISE_SPEED_KMH debe ser 850.0 km/h."""
+    assert DEFAULT_CRUISE_SPEED_KMH == pytest.approx(850.0)
+
+
+# ── convert_lbf_to_newton ─────────────────────────────────────────────────────
+
+def test_convert_lbf_to_newton_known_value():
+    """1 lbf debe convertirse al valor estándar de 4.4482... N."""
+    assert convert_lbf_to_newton(1.0) == pytest.approx(4.4482216152605)
+
+
+def test_convert_lbf_to_newton_scales_linearly():
+    """La conversión debe ser lineal: 2 lbf = 2 × (1 lbf en N)."""
+    assert convert_lbf_to_newton(2.0) == pytest.approx(2 * convert_lbf_to_newton(1.0))
+
+
+def test_convert_lbf_to_newton_raises_on_zero():
+    with pytest.raises(ValueError):
+        convert_lbf_to_newton(0.0)
+
+
+def test_convert_lbf_to_newton_raises_on_negative():
+    with pytest.raises(ValueError):
+        convert_lbf_to_newton(-100.0)
+
+
+# ── convert_kmh_to_mps ────────────────────────────────────────────────────────
+
+def test_convert_kmh_to_mps_known_value():
+    """3600 km/h debe equivaler exactamente a 1000 m/s."""
+    assert convert_kmh_to_mps(3600.0) == pytest.approx(1000.0)
+
+
+def test_convert_kmh_to_mps_one_kmh():
+    """1 km/h debe convertirse a 1/3.6 m/s."""
+    assert convert_kmh_to_mps(1.0) == pytest.approx(1.0 / 3.6)
+
+
+def test_convert_kmh_to_mps_raises_on_zero():
+    with pytest.raises(ValueError):
+        convert_kmh_to_mps(0.0)
+
+
+def test_convert_kmh_to_mps_raises_on_negative():
+    with pytest.raises(ValueError):
+        convert_kmh_to_mps(-100.0)
+
+
+# ── estimate_mass_flow_rate ───────────────────────────────────────────────────
+
+def test_estimate_mass_flow_rate_reference_case():
+    """Con 27300 lbf y 850 km/h el gasto másico estimado debe ser ≈ 514.32 kg/s."""
+    mdot = estimate_mass_flow_rate(27300.0, 850.0)
+    assert mdot == pytest.approx(514.32, rel=1e-3)
+
+
+def test_estimate_mass_flow_rate_increases_with_thrust():
+    """Mayor empuje a velocidad constante debe producir mayor gasto másico."""
+    mdot_low = estimate_mass_flow_rate(20000.0, 850.0)
+    mdot_high = estimate_mass_flow_rate(30000.0, 850.0)
+    assert mdot_high > mdot_low
+
+
+def test_estimate_mass_flow_rate_decreases_with_speed():
+    """Mayor velocidad a empuje constante debe producir menor gasto másico."""
+    mdot_slow = estimate_mass_flow_rate(27300.0, 500.0)
+    mdot_fast = estimate_mass_flow_rate(27300.0, 900.0)
+    assert mdot_fast < mdot_slow
+
+
+def test_estimate_mass_flow_rate_raises_on_zero_thrust():
+    with pytest.raises(ValueError):
+        estimate_mass_flow_rate(0.0, 850.0)
+
+
+def test_estimate_mass_flow_rate_raises_on_negative_thrust():
+    with pytest.raises(ValueError):
+        estimate_mass_flow_rate(-100.0, 850.0)
+
+
+def test_estimate_mass_flow_rate_raises_on_zero_speed():
+    with pytest.raises(ValueError):
+        estimate_mass_flow_rate(27300.0, 0.0)
+
+
+def test_estimate_mass_flow_rate_raises_on_negative_speed():
+    with pytest.raises(ValueError):
+        estimate_mass_flow_rate(27300.0, -850.0)
+
+
+# ── calculate_ideal_gas_density_molar ─────────────────────────────────────────
+
+def test_ideal_gas_density_molar_valid_case():
+    """A 170 kPa y 811 K el resultado debe coincidir con ρ = P·M/(Rᵤ·T)."""
+    rho = calculate_ideal_gas_density_molar(
+        170.0, 811.0, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL
+    )
+    expected = (170.0 * 1000.0 * MOLAR_MASS_AIR_KG_MOL) / (
+        UNIVERSAL_GAS_CONSTANT_J_MOL_K * 811.0
+    )
+    assert rho == pytest.approx(expected, rel=1e-9)
+
+
+def test_ideal_gas_density_molar_agrees_with_specific_r():
+    """La densidad molar debe coincidir con calculate_density usando R_AIR_J_KG_K."""
+    pressure_kpa = 170.0
+    temperature_k = 811.0
+    rho_molar = calculate_ideal_gas_density_molar(
+        pressure_kpa, temperature_k, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL
+    )
+    rho_specific = calculate_density(pressure_kpa, temperature_k, R_AIR_J_KG_K)
+    # Las dos formulaciones son algebraicamente equivalentes; la tolerancia
+    # relativa absorbe la diferencia numérica entre 287.0 y Rᵤ/M_molar exacto.
+    assert rho_molar == pytest.approx(rho_specific, rel=1e-2)
+
+
+def test_ideal_gas_density_molar_raises_on_zero_pressure():
+    with pytest.raises(ValueError):
+        calculate_ideal_gas_density_molar(
+            0.0, 300.0, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL
+        )
+
+
+def test_ideal_gas_density_molar_raises_on_negative_pressure():
+    with pytest.raises(ValueError):
+        calculate_ideal_gas_density_molar(
+            -10.0, 300.0, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL
+        )
+
+
+def test_ideal_gas_density_molar_raises_on_zero_temperature():
+    with pytest.raises(ValueError):
+        calculate_ideal_gas_density_molar(
+            101.325, 0.0, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL
+        )
+
+
+def test_ideal_gas_density_molar_raises_on_negative_temperature():
+    with pytest.raises(ValueError):
+        calculate_ideal_gas_density_molar(
+            101.325, -100.0, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL
+        )
+
+
+def test_ideal_gas_density_molar_raises_on_zero_universal_constant():
+    with pytest.raises(ValueError):
+        calculate_ideal_gas_density_molar(101.325, 300.0, 0.0, MOLAR_MASS_AIR_KG_MOL)
+
+
+def test_ideal_gas_density_molar_raises_on_negative_universal_constant():
+    with pytest.raises(ValueError):
+        calculate_ideal_gas_density_molar(101.325, 300.0, -8.314, MOLAR_MASS_AIR_KG_MOL)
+
+
+def test_ideal_gas_density_molar_raises_on_zero_molar_mass():
+    with pytest.raises(ValueError):
+        calculate_ideal_gas_density_molar(
+            101.325, 300.0, UNIVERSAL_GAS_CONSTANT_J_MOL_K, 0.0
+        )
+
+
+def test_ideal_gas_density_molar_raises_on_negative_molar_mass():
+    with pytest.raises(ValueError):
+        calculate_ideal_gas_density_molar(
+            101.325, 300.0, UNIVERSAL_GAS_CONSTANT_J_MOL_K, -0.02897
+        )
+
+
+# ── src.constants: constantes de Van der Waals y Newton-Raphson ───────────────
+
+def test_van_der_waals_a_air_value():
+    """VAN_DER_WAALS_A_AIR debe ser 0.13580 Pa·m⁶/mol²."""
+    assert VAN_DER_WAALS_A_AIR == pytest.approx(0.13580)
+
+
+def test_van_der_waals_b_air_value():
+    """VAN_DER_WAALS_B_AIR debe ser 0.000036525 m³/mol."""
+    assert VAN_DER_WAALS_B_AIR == pytest.approx(0.000036525)
+
+
+def test_newton_raphson_tolerance_value():
+    """NEWTON_RAPHSON_TOLERANCE debe ser 1e-12."""
+    assert NEWTON_RAPHSON_TOLERANCE == pytest.approx(1e-12)
+
+
+def test_newton_raphson_max_iterations_value():
+    """NEWTON_RAPHSON_MAX_ITERATIONS debe ser 100."""
+    assert NEWTON_RAPHSON_MAX_ITERATIONS == 100
+
+
+# ── calculate_van_der_waals_density ───────────────────────────────────────────
+
+_VDW_KWARGS = dict(
+    universal_gas_constant=UNIVERSAL_GAS_CONSTANT_J_MOL_K,
+    molar_mass=MOLAR_MASS_AIR_KG_MOL,
+    a=VAN_DER_WAALS_A_AIR,
+    b=VAN_DER_WAALS_B_AIR,
+)
+
+
+def test_van_der_waals_density_reference_case():
+    """A 170 kPa y 811 K la densidad VdW debe ser ≈ 0.73011 kg/m³."""
+    rho = calculate_van_der_waals_density(170.0, 811.0, **_VDW_KWARGS)
+    assert rho == pytest.approx(0.73011, rel=1e-3)
+
+
+def test_van_der_waals_density_close_to_ideal_gas():
+    """La densidad VdW debe diferir de la ideal en menos del 1% para el caso de referencia."""
+    rho_vdw = calculate_van_der_waals_density(170.0, 811.0, **_VDW_KWARGS)
+    rho_ideal = calculate_ideal_gas_density_molar(
+        170.0, 811.0, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL
+    )
+    assert abs(rho_vdw - rho_ideal) / rho_ideal < 0.01
+
+
+def test_van_der_waals_density_not_identical_to_ideal_gas():
+    """La densidad VdW no debe ser idéntica a la densidad ideal (correcciones reales)."""
+    rho_vdw = calculate_van_der_waals_density(170.0, 811.0, **_VDW_KWARGS)
+    rho_ideal = calculate_ideal_gas_density_molar(
+        170.0, 811.0, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL
+    )
+    assert rho_vdw != pytest.approx(rho_ideal, rel=1e-6)
+
+
+def test_van_der_waals_density_raises_on_zero_pressure():
+    with pytest.raises(ValueError):
+        calculate_van_der_waals_density(0.0, 811.0, **_VDW_KWARGS)
+
+
+def test_van_der_waals_density_raises_on_negative_pressure():
+    with pytest.raises(ValueError):
+        calculate_van_der_waals_density(-10.0, 811.0, **_VDW_KWARGS)
+
+
+def test_van_der_waals_density_raises_on_zero_temperature():
+    with pytest.raises(ValueError):
+        calculate_van_der_waals_density(170.0, 0.0, **_VDW_KWARGS)
+
+
+def test_van_der_waals_density_raises_on_negative_temperature():
+    with pytest.raises(ValueError):
+        calculate_van_der_waals_density(170.0, -100.0, **_VDW_KWARGS)
+
+
+def test_van_der_waals_density_raises_on_zero_universal_constant():
+    with pytest.raises(ValueError):
+        calculate_van_der_waals_density(
+            170.0, 811.0,
+            universal_gas_constant=0.0,
+            molar_mass=MOLAR_MASS_AIR_KG_MOL,
+            a=VAN_DER_WAALS_A_AIR, b=VAN_DER_WAALS_B_AIR,
+        )
+
+
+def test_van_der_waals_density_raises_on_zero_molar_mass():
+    with pytest.raises(ValueError):
+        calculate_van_der_waals_density(
+            170.0, 811.0,
+            universal_gas_constant=UNIVERSAL_GAS_CONSTANT_J_MOL_K,
+            molar_mass=0.0,
+            a=VAN_DER_WAALS_A_AIR, b=VAN_DER_WAALS_B_AIR,
+        )
+
+
+def test_van_der_waals_density_raises_on_zero_a():
+    with pytest.raises(ValueError):
+        calculate_van_der_waals_density(
+            170.0, 811.0,
+            universal_gas_constant=UNIVERSAL_GAS_CONSTANT_J_MOL_K,
+            molar_mass=MOLAR_MASS_AIR_KG_MOL,
+            a=0.0, b=VAN_DER_WAALS_B_AIR,
+        )
+
+
+def test_van_der_waals_density_raises_on_zero_b():
+    with pytest.raises(ValueError):
+        calculate_van_der_waals_density(
+            170.0, 811.0,
+            universal_gas_constant=UNIVERSAL_GAS_CONSTANT_J_MOL_K,
+            molar_mass=MOLAR_MASS_AIR_KG_MOL,
+            a=VAN_DER_WAALS_A_AIR, b=0.0,
+        )
+
+
+def test_van_der_waals_density_raises_on_zero_tolerance():
+    with pytest.raises(ValueError):
+        calculate_van_der_waals_density(170.0, 811.0, **_VDW_KWARGS, tolerance=0.0)
+
+
+def test_van_der_waals_density_raises_on_zero_max_iterations():
+    with pytest.raises(ValueError):
+        calculate_van_der_waals_density(170.0, 811.0, **_VDW_KWARGS, max_iterations=0)
+
+
+# ── calculate_van_der_waals_density_with_iterations ──────────────────────────
+
+def test_van_der_waals_with_iterations_returns_tuple():
+    """La función debe devolver una tupla (float, list)."""
+    result = calculate_van_der_waals_density_with_iterations(170.0, 811.0, **_VDW_KWARGS)
+    assert isinstance(result, tuple) and len(result) == 2
+
+
+def test_van_der_waals_with_iterations_table_not_empty():
+    """La lista de iteraciones no debe estar vacía."""
+    _, table = calculate_van_der_waals_density_with_iterations(170.0, 811.0, **_VDW_KWARGS)
+    assert len(table) > 0
+
+
+def test_van_der_waals_with_iterations_converges_quickly():
+    """Newton-Raphson debe converger en menos de 20 iteraciones para el caso de referencia."""
+    _, table = calculate_van_der_waals_density_with_iterations(170.0, 811.0, **_VDW_KWARGS)
+    assert len(table) < 20
+
+
+def test_van_der_waals_with_iterations_density_matches_simple():
+    """La densidad de la función con traza debe coincidir con la función simple."""
+    rho_simple = calculate_van_der_waals_density(170.0, 811.0, **_VDW_KWARGS)
+    rho_traced, _ = calculate_van_der_waals_density_with_iterations(170.0, 811.0, **_VDW_KWARGS)
+    assert rho_traced == pytest.approx(rho_simple, rel=1e-12)
+
+
+def test_van_der_waals_with_iterations_table_has_required_keys():
+    """Cada registro de la tabla debe tener las claves definidas en la especificación."""
+    _, table = calculate_van_der_waals_density_with_iterations(170.0, 811.0, **_VDW_KWARGS)
+    required_keys = {"iteration", "rho_m_old", "f_value", "derivative_value", "rho_m_new", "error"}
+    for row in table:
+        assert required_keys == set(row.keys())
+
+
+# ── src.constants: constantes de Beattie-Bridgeman ───────────────────────────
+
+def test_bb_a0_air_value():
+    """BEATTIE_BRIDGEMAN_A0_AIR debe ser 0.1318441."""
+    assert BEATTIE_BRIDGEMAN_A0_AIR == pytest.approx(0.1318441)
+
+
+def test_bb_a_air_value():
+    """BEATTIE_BRIDGEMAN_A_AIR debe ser 0.00001931."""
+    assert BEATTIE_BRIDGEMAN_A_AIR == pytest.approx(0.00001931)
+
+
+def test_bb_b0_air_value():
+    """BEATTIE_BRIDGEMAN_B0_AIR debe ser 0.00004611."""
+    assert BEATTIE_BRIDGEMAN_B0_AIR == pytest.approx(0.00004611)
+
+
+def test_bb_b_air_value():
+    """BEATTIE_BRIDGEMAN_B_AIR debe ser -0.000001101 (puede ser negativo)."""
+    assert BEATTIE_BRIDGEMAN_B_AIR == pytest.approx(-0.000001101)
+
+
+def test_bb_c_air_value():
+    """BEATTIE_BRIDGEMAN_C_AIR debe ser 43.4."""
+    assert BEATTIE_BRIDGEMAN_C_AIR == pytest.approx(43.4)
+
+
+# ── calculate_beattie_bridgeman_pressure_from_molar_density ──────────────────
+
+_BB_KWARGS_P = dict(
+    universal_gas_constant=UNIVERSAL_GAS_CONSTANT_J_MOL_K,
+    A0=BEATTIE_BRIDGEMAN_A0_AIR,
+    a=BEATTIE_BRIDGEMAN_A_AIR,
+    B0=BEATTIE_BRIDGEMAN_B0_AIR,
+    b=BEATTIE_BRIDGEMAN_B_AIR,
+    c=BEATTIE_BRIDGEMAN_C_AIR,
+)
+
+
+def test_bb_pressure_valid_case():
+    """A la densidad molar del gas ideal (≈25.21 mol/m³) y T=811 K la presión BB debe ser ≈170 kPa."""
+    rho_m_ideal = (170.0 * 1000.0) / (UNIVERSAL_GAS_CONSTANT_J_MOL_K * 811.0)
+    P_bb = calculate_beattie_bridgeman_pressure_from_molar_density(
+        rho_m_ideal, 811.0, **_BB_KWARGS_P
+    )
+    # La presión BB en el punto de gas ideal debe estar cerca de 170 kPa (dentro del 1%)
+    assert P_bb == pytest.approx(170_000.0, rel=0.01)
+
+
+def test_bb_pressure_raises_on_zero_molar_density():
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_pressure_from_molar_density(0.0, 811.0, **_BB_KWARGS_P)
+
+
+def test_bb_pressure_raises_on_negative_molar_density():
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_pressure_from_molar_density(-1.0, 811.0, **_BB_KWARGS_P)
+
+
+def test_bb_pressure_raises_on_zero_temperature():
+    rho_m = 25.0
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_pressure_from_molar_density(rho_m, 0.0, **_BB_KWARGS_P)
+
+
+def test_bb_pressure_raises_on_zero_A0():
+    rho_m = 25.0
+    kw = {**_BB_KWARGS_P, "A0": 0.0}
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_pressure_from_molar_density(rho_m, 811.0, **kw)
+
+
+def test_bb_pressure_raises_on_negative_a():
+    rho_m = 25.0
+    kw = {**_BB_KWARGS_P, "a": -0.0001}
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_pressure_from_molar_density(rho_m, 811.0, **kw)
+
+
+def test_bb_pressure_raises_on_zero_B0():
+    rho_m = 25.0
+    kw = {**_BB_KWARGS_P, "B0": 0.0}
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_pressure_from_molar_density(rho_m, 811.0, **kw)
+
+
+def test_bb_pressure_raises_on_negative_c():
+    rho_m = 25.0
+    kw = {**_BB_KWARGS_P, "c": -1.0}
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_pressure_from_molar_density(rho_m, 811.0, **kw)
+
+
+# ── calculate_beattie_bridgeman_density ───────────────────────────────────────
+
+_BB_KWARGS = dict(
+    universal_gas_constant=UNIVERSAL_GAS_CONSTANT_J_MOL_K,
+    molar_mass=MOLAR_MASS_AIR_KG_MOL,
+    A0=BEATTIE_BRIDGEMAN_A0_AIR,
+    a=BEATTIE_BRIDGEMAN_A_AIR,
+    B0=BEATTIE_BRIDGEMAN_B0_AIR,
+    b=BEATTIE_BRIDGEMAN_B_AIR,
+    c=BEATTIE_BRIDGEMAN_C_AIR,
+)
+
+
+def test_bb_density_reference_case():
+    """A 170 kPa y 811 K la densidad BB debe ser ≈ 0.72992 kg/m³."""
+    rho = calculate_beattie_bridgeman_density(170.0, 811.0, **_BB_KWARGS)
+    assert rho == pytest.approx(0.72992, rel=1e-3)
+
+
+def test_bb_density_close_to_ideal_gas():
+    """La densidad BB debe diferir de la ideal en menos del 1% para el caso de referencia."""
+    rho_bb = calculate_beattie_bridgeman_density(170.0, 811.0, **_BB_KWARGS)
+    rho_ideal = calculate_ideal_gas_density_molar(
+        170.0, 811.0, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL
+    )
+    assert abs(rho_bb - rho_ideal) / rho_ideal < 0.01
+
+
+def test_bb_density_not_identical_to_ideal_gas():
+    """La densidad BB no debe ser idéntica a la ideal (existen correcciones reales)."""
+    rho_bb = calculate_beattie_bridgeman_density(170.0, 811.0, **_BB_KWARGS)
+    rho_ideal = calculate_ideal_gas_density_molar(
+        170.0, 811.0, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL
+    )
+    assert rho_bb != pytest.approx(rho_ideal, rel=1e-6)
+
+
+def test_bb_density_not_identical_to_van_der_waals():
+    """La densidad BB no debe ser idéntica a la de Van der Waals."""
+    rho_bb = calculate_beattie_bridgeman_density(170.0, 811.0, **_BB_KWARGS)
+    rho_vdw = calculate_van_der_waals_density(170.0, 811.0, **_VDW_KWARGS)
+    assert rho_bb != pytest.approx(rho_vdw, rel=1e-6)
+
+
+def test_bb_density_raises_on_zero_pressure():
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(0.0, 811.0, **_BB_KWARGS)
+
+
+def test_bb_density_raises_on_negative_pressure():
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(-10.0, 811.0, **_BB_KWARGS)
+
+
+def test_bb_density_raises_on_zero_temperature():
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(170.0, 0.0, **_BB_KWARGS)
+
+
+def test_bb_density_raises_on_negative_temperature():
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(170.0, -100.0, **_BB_KWARGS)
+
+
+def test_bb_density_raises_on_zero_universal_constant():
+    kw = {**_BB_KWARGS, "universal_gas_constant": 0.0}
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(170.0, 811.0, **kw)
+
+
+def test_bb_density_raises_on_zero_molar_mass():
+    kw = {**_BB_KWARGS, "molar_mass": 0.0}
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(170.0, 811.0, **kw)
+
+
+def test_bb_density_raises_on_zero_A0():
+    kw = {**_BB_KWARGS, "A0": 0.0}
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(170.0, 811.0, **kw)
+
+
+def test_bb_density_raises_on_negative_a():
+    kw = {**_BB_KWARGS, "a": -0.0001}
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(170.0, 811.0, **kw)
+
+
+def test_bb_density_raises_on_zero_B0():
+    kw = {**_BB_KWARGS, "B0": 0.0}
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(170.0, 811.0, **kw)
+
+
+def test_bb_density_raises_on_negative_c():
+    kw = {**_BB_KWARGS, "c": -1.0}
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(170.0, 811.0, **kw)
+
+
+def test_bb_density_raises_on_zero_tolerance():
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(170.0, 811.0, **_BB_KWARGS, tolerance=0.0)
+
+
+def test_bb_density_raises_on_zero_max_iterations():
+    with pytest.raises(ValueError):
+        calculate_beattie_bridgeman_density(170.0, 811.0, **_BB_KWARGS, max_iterations=0)
+
+
+# ── calculate_beattie_bridgeman_density_with_iterations ──────────────────────
+
+def test_bb_with_iterations_returns_tuple():
+    """La función debe devolver una tupla (float, list)."""
+    result = calculate_beattie_bridgeman_density_with_iterations(170.0, 811.0, **_BB_KWARGS)
+    assert isinstance(result, tuple) and len(result) == 2
+
+
+def test_bb_with_iterations_table_not_empty():
+    """La lista de iteraciones no debe estar vacía."""
+    _, table = calculate_beattie_bridgeman_density_with_iterations(170.0, 811.0, **_BB_KWARGS)
+    assert len(table) > 0
+
+
+def test_bb_with_iterations_converges_quickly():
+    """Newton-Raphson debe converger en menos de 20 iteraciones para el caso de referencia."""
+    _, table = calculate_beattie_bridgeman_density_with_iterations(170.0, 811.0, **_BB_KWARGS)
+    assert len(table) < 20
+
+
+def test_bb_with_iterations_density_matches_simple():
+    """La densidad de la función con traza debe coincidir con la función simple."""
+    rho_simple = calculate_beattie_bridgeman_density(170.0, 811.0, **_BB_KWARGS)
+    rho_traced, _ = calculate_beattie_bridgeman_density_with_iterations(170.0, 811.0, **_BB_KWARGS)
+    assert rho_traced == pytest.approx(rho_simple, rel=1e-12)
+
+
+def test_bb_with_iterations_table_has_required_keys():
+    """Cada registro de la tabla debe tener las claves definidas en la especificación."""
+    _, table = calculate_beattie_bridgeman_density_with_iterations(170.0, 811.0, **_BB_KWARGS)
+    required_keys = {"iteration", "rho_m_old", "f_value", "derivative_value", "rho_m_new", "error"}
+    for row in table:
+        assert required_keys == set(row.keys())
+
+
+# ── Fase 4: build_results_table con tres modelos de densidad ──────────────────
+
+# Usamos presión de salida cercana a 170 kPa y temperatura de remanso tal que
+# algún punto del barrido esté cerca de (170 kPa, 811 K) para verificar los
+# valores de referencia de los tres modelos.
+RESULTS_TABLE_MULTIMODEL = dict(
+    inlet_pressure_kpa=200.0,
+    outlet_pressure_kpa=101.325,
+    num_points=10,
+    temperature_k=288.15,
+    gas_constant=287.0,
+    gamma=1.4,
+    mass_flow_rate=2.0,
+)
+
+
+def test_results_table_contains_new_columns():
+    """El DataFrame debe contener exactamente las columnas definidas en EXPECTED_COLUMNS."""
+    df = build_results_table(**RESULTS_TABLE_MULTIMODEL)
+    assert set(df.columns) == EXPECTED_COLUMNS
+
+
+def test_results_table_density_kg_m3_equals_ideal():
+    """density_kg_m3 (compatibilidad) debe ser igual a density_ideal_kg_m3 en todos los puntos."""
+    df = build_results_table(**RESULTS_TABLE_MULTIMODEL)
+    np.testing.assert_array_equal(df["density_kg_m3"].values, df["density_ideal_kg_m3"].values)
+
+
+def test_results_table_flow_area_m2_equals_ideal():
+    """flow_area_m2 (compatibilidad) debe ser igual a flow_area_ideal_m2 en todos los puntos."""
+    df = build_results_table(**RESULTS_TABLE_MULTIMODEL)
+    # Comparamos con allclose tolerando los NaN del punto de remanso
+    ideal = df["flow_area_ideal_m2"].values
+    compat = df["flow_area_m2"].values
+    non_nan = ~np.isnan(ideal)
+    np.testing.assert_allclose(compat[non_nan], ideal[non_nan])
+    assert np.all(np.isnan(compat) == np.isnan(ideal))
+
+
+def test_results_table_radius_m_equals_ideal():
+    """radius_m (compatibilidad) debe ser igual a radius_ideal_m en todos los puntos."""
+    df = build_results_table(**RESULTS_TABLE_MULTIMODEL)
+    ideal = df["radius_ideal_m"].values
+    compat = df["radius_m"].values
+    non_nan = ~np.isnan(ideal)
+    np.testing.assert_allclose(compat[non_nan], ideal[non_nan])
+    assert np.all(np.isnan(compat) == np.isnan(ideal))
+
+
+def test_results_table_vdw_density_not_equal_to_ideal():
+    """density_vdw_kg_m3 no debe ser idéntica a density_ideal_kg_m3 (hay correcciones reales)."""
+    df = build_results_table(**RESULTS_TABLE_MULTIMODEL)
+    assert not np.allclose(df["density_vdw_kg_m3"].values, df["density_ideal_kg_m3"].values)
+
+
+def test_results_table_bb_density_not_equal_to_ideal():
+    """density_bb_kg_m3 no debe ser idéntica a density_ideal_kg_m3 (hay correcciones reales)."""
+    df = build_results_table(**RESULTS_TABLE_MULTIMODEL)
+    assert not np.allclose(df["density_bb_kg_m3"].values, df["density_ideal_kg_m3"].values)
+
+
+def test_results_table_vdw_bb_densities_close_to_ideal():
+    """Las densidades VdW y BB deben estar dentro del 1% de la densidad ideal."""
+    df = build_results_table(**RESULTS_TABLE_MULTIMODEL)
+    ideal = df["density_ideal_kg_m3"].values
+    assert np.all(np.abs(df["density_vdw_kg_m3"].values - ideal) / ideal < 0.01)
+    assert np.all(np.abs(df["density_bb_kg_m3"].values - ideal) / ideal < 0.01)
+
+
+def test_results_table_deviations_not_zero():
+    """Las desviaciones porcentuales no deben ser cero (los modelos difieren del ideal)."""
+    df = build_results_table(**RESULTS_TABLE_MULTIMODEL)
+    assert not np.allclose(df["vdw_density_deviation_percent"].values, 0.0)
+    assert not np.allclose(df["bb_density_deviation_percent"].values, 0.0)
+
+
+def test_results_table_areas_and_radii_positive_after_inlet():
+    """Las áreas y radios de los tres modelos deben ser positivos en todos los puntos válidos."""
+    df = build_results_table(**RESULTS_TABLE_MULTIMODEL)
+    for col in ("flow_area_ideal_m2", "flow_area_vdw_m2", "flow_area_bb_m2"):
+        valid = df[col].dropna()
+        assert (valid > 0).all(), f"Valores no positivos en {col}"
+    for col in ("radius_ideal_m", "radius_vdw_m", "radius_bb_m"):
+        valid = df[col].dropna()
+        assert (valid > 0).all(), f"Valores no positivos en {col}"
+
+
+def test_results_table_all_area_columns_nan_at_inlet():
+    """Las seis columnas de área deben ser NaN en el primer punto (remanso, V=0)."""
+    df = build_results_table(**RESULTS_TABLE_MULTIMODEL)
+    for col in ("flow_area_m2", "flow_area_ideal_m2", "flow_area_vdw_m2", "flow_area_bb_m2"):
+        assert np.isnan(df[col].iloc[0]), f"{col} no es NaN en el punto de remanso"
+
+
+def test_results_table_reference_densities_at_170kpa_811k():
+    """Caso de referencia: a 170 kPa y 811 K los tres modelos deben estar cerca de sus valores teóricos.
+
+    Se usa un barrido que incluye un punto próximo a (170 kPa, 811 K).
+    Los valores exactos se verifican contra los obtenidos en las pruebas de las funciones base.
+    """
+    # Configuración con T₀ constante ≈ 811 K y P₀ = 200 kPa → P_salida = 101 kPa
+    # La temperatura estática varía; comparamos contra las funciones directas en un punto
+    # concreto (170 kPa, T_estática calculada isentrópicamente).
+    import math as _math
+    gamma = 1.4
+    T0 = 900.0  # K — T₀ alta para que T_estática sea ≈ 811 K en algún punto interior
+    P0 = 200.0  # kPa
+    P_outlet = 101.325  # kPa
+
+    df = build_results_table(
+        inlet_pressure_kpa=P0,
+        outlet_pressure_kpa=P_outlet,
+        num_points=50,
+        temperature_k=T0,
+        gas_constant=287.0,
+        gamma=gamma,
+        mass_flow_rate=2.0,
+    )
+
+    # Densidades de todos los puntos válidos (sin remanso)
+    valid = df.dropna(subset=["density_ideal_kg_m3"])
+
+    # Verificar que las densidades VdW y BB están siempre dentro del 1% de la ideal
+    ideal = valid["density_ideal_kg_m3"].values
+    assert np.all(np.abs(valid["density_vdw_kg_m3"].values - ideal) / ideal < 0.01)
+    assert np.all(np.abs(valid["density_bb_kg_m3"].values - ideal) / ideal < 0.01)

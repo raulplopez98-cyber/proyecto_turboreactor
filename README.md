@@ -1,11 +1,12 @@
 # proyecto_turboreactor
 
-**Análisis y cálculo de sistemas convergentes – divergentes de un turborreactor
-de un avión comercial, considerando ecuaciones de estado y calores específicos
-dependientes de la altura y presión atmosférica**
+**Cálculo y análisis termodinámico de flujo compresible de aire en una tobera
+convergente-divergente de un turborreactor de 27,300 lbf de empuje,
+considerando modelos de gas ideal y gas real en condiciones de crucero**
 
 Calculadora local de propiedades termodinámicas basada en análisis isentrópico
-1-D con número de Mach variable.
+1-D con número de Mach variable y comparación de tres modelos de ecuación de
+estado: gas ideal, Van der Waals y Beattie-Bridgeman.
 
 | Campo | Valor |
 | ----- | ----- |
@@ -13,61 +14,161 @@ Calculadora local de propiedades termodinámicas basada en análisis isentrópic
 | Escuela | ESIME Azcapotzalco |
 | Carrera | Ingeniería Mecánica |
 | Periodo | 2026-1 |
-| Versión | v1.0 MVP Académico |
-
----
-
-## Objetivo
-
-Proporcionar una herramienta interactiva que permita analizar el comportamiento
-termodinámico del gas a lo largo de una tobera de turbofán bajo supuestos de
-flujo isentrópico, ideal para estudios de diseño preliminar, validación académica
-y exploración paramétrica de ciclos de propulsión.
-
----
-
-## Créditos académicos
-
-| Campo | Detalle |
-| ----- | ------- |
-| **Proyecto** | Análisis y cálculo de sistemas convergentes – divergentes de un turborreactor de un avión comercial |
-| **Institución** | Instituto Politécnico Nacional |
-| **Escuela** | ESIME Azcapotzalco |
-| **Carrera** | Ingeniería Mecánica |
-| **Periodo** | 2026-1 |
-| **Versión** | v1.0 MVP Académico |
-
-### Estudiantes
-
-| Nombre | Rol |
-| ------ | --- |
-| Pérez López José Raúl | Desarrollo y análisis |
-| Escobedo Guerrero Oscar David | Desarrollo y análisis |
-
-### Stack tecnológico del proyecto
-
-Desarrollado con **Python**, **Streamlit**, **NumPy**, **Pandas** y **Plotly**.
+| Versión | v2.0 MVP Académico Comparativo |
 
 ---
 
 ## Aviso técnico
 
 > ⚠️ **Este software implementa un modelo isentrópico simplificado.**
-> Los resultados obtenidos son aproximaciones académicas y **no deben
+> Los resultados obtenidos son **aproximaciones académicas** y **no deben
 > utilizarse para certificación aeronáutica, diseño operacional real ni
 > toma de decisiones de seguridad.**
 
 ---
 
-## Modelo físico
+## Objetivo
 
-El análisis se basa en las relaciones isentrópicas para flujo compresible
-unidimensional estacionario de un gas caloricamente perfecto.
+Proporcionar una herramienta interactiva que permita analizar las propiedades
+termodinámicas y geométricas del flujo a lo largo de una tobera
+convergente-divergente de turbofán mediante relaciones isentrópicas
+simplificadas y comparar los resultados obtenidos con tres modelos de
+ecuación de estado: gas ideal, Van der Waals y Beattie-Bridgeman.
+La herramienta está orientada a estudios académicos de diseño preliminar,
+validación numérica y exploración paramétrica.
 
-### Secuencia de cálculo por punto
+---
 
-Dado un rango de presiones estáticas P desde la presión de remanso P₀ hasta la
-presión de descarga P_salida, en cada punto se calcula:
+## Cambios principales de la versión comparativa (v2.0)
+
+- **Gasto másico estimado a partir de condiciones de vuelo.** El usuario ya no
+  captura ṁ directamente; en su lugar ingresa el empuje del motor F [lbf] y
+  la velocidad de crucero v [km/h]. El programa calcula ṁ = F/v como estimación
+  académica simplificada.
+- **Tres modelos de densidad comparados.** Junto con el gas ideal se calculan
+  las densidades por Van der Waals y Beattie-Bridgeman mediante Newton-Raphson.
+- **Constantes internas del aire.** γ y R ya no son parámetros de entrada;
+  se usan valores fijos para aire seco seco (ver sección siguiente).
+- **Gráficas comparativas** entre los tres modelos para densidad, área y radio.
+- **Punto de muestra** que permite inspeccionar una rebanada específica de la
+  tobera, incluyendo las tablas completas de iteraciones Newton-Raphson.
+- **Caso de comprobación automático** contra los valores de referencia de la
+  Tabla 8 del documento del proyecto.
+
+---
+
+## Entradas del usuario
+
+| Símbolo | Descripción | Unidad | Defecto |
+| ------- | ----------- | ------ | ------- |
+| P₀ | Presión total de remanso en la entrada | kPa | 1 400 |
+| P_salida | Presión estática de descarga | kPa | 101.325 |
+| T₀ | Temperatura de remanso en la entrada | K | 1 200 |
+| N | Número de puntos de discretización | — | 12 986 |
+| F | Empuje del motor en crucero | lbf | 27 300 |
+| v | Velocidad de crucero del avión | km/h | 850 |
+| P_muestra | Presión estática del punto de análisis | kPa | 170 |
+
+---
+
+## Constantes internas del aire
+
+El programa usa las siguientes constantes fijas para aire seco; no son
+parámetros de entrada del usuario.
+
+### Propiedades termodinámicas generales
+
+| Constante | Símbolo | Valor | Unidad |
+| --------- | ------- | ----- | ------ |
+| Razón de calores específicos | γ | 1.4 | — |
+| Calor específico a presión constante | cp | 1 005 | J/(kg·K) |
+| Constante específica del aire | R | 287 | J/(kg·K) |
+| Constante universal de los gases | Rᵤ | 8.314 | J/(mol·K) |
+| Masa molar del aire | M | 0.02897 | kg/mol |
+
+### Constantes de Van der Waals para el aire
+
+| Constante | Símbolo | Valor | Unidad |
+| --------- | ------- | ----- | ------ |
+| Término de atracción intermolecular | a | 0.13580 | Pa·m⁶/mol² |
+| Volumen molar de las moléculas | b | 3.6525 × 10⁻⁵ | m³/mol |
+
+### Constantes de Beattie-Bridgeman para el aire
+
+| Constante | Símbolo | Valor |
+| --------- | ------- | ----- |
+| A₀ | — | 0.1318441 |
+| a | — | 0.00001931 |
+| B₀ | — | 0.00004611 |
+| b | — | −0.000001101 |
+| c | — | 43.4 |
+
+### Parámetros de Newton-Raphson
+
+| Parámetro | Valor |
+| --------- | ----- |
+| Tolerancia de convergencia | 1 × 10⁻¹² |
+| Máximo de iteraciones | 100 |
+
+---
+
+## Fundamento del gasto másico estimado
+
+El gasto másico se estima a partir de la segunda ley de Newton para un sistema
+de propulsión a reacción en vuelo horizontal constante:
+
+```math
+ṁ ≈ F / v
+```
+
+donde F es el empuje del motor en newtons y v es la velocidad del avión en m/s.
+
+> ⚠️ **Advertencia:** Esta es una estimación académica simplificada y **no
+> sustituye el balance completo de cantidad de movimiento** de una tobera
+> real, que requiere considerar las velocidades de entrada y salida del gas,
+> la presión de descarga y el gasto de combustible.
+
+---
+
+## Modelos de densidad
+
+### Gas ideal
+
+```math
+ρ_ideal = P / (R · T)
+```
+
+Caso límite a presiones moderadas. Válido cuando las fuerzas intermoleculares
+y el volumen propio de las moléculas son despreciables.
+
+### Van der Waals
+
+```math
+(P + a · ρₘ²)(1/ρₘ − b) = Rᵤ T
+```
+
+Corrige el comportamiento ideal incluyendo atracción intermolecular (término `a`)
+y volumen excluido (término `b`). La densidad molar ρₘ se obtiene resolviendo
+la ecuación implícita con Newton-Raphson usando la derivada analítica.
+
+### Beattie-Bridgeman
+
+Ecuación empírica de cinco parámetros con mayor precisión en un rango amplio
+de presiones y temperaturas. La densidad molar ρₘ se obtiene numéricamente
+mediante Newton-Raphson con derivada central por diferencias finitas.
+
+### Newton-Raphson
+
+Para los modelos de Van der Waals y Beattie-Bridgeman la densidad no puede
+despejarse explícitamente. El método de Newton-Raphson itera hasta que el
+residuo de la ecuación de estado es menor que la tolerancia establecida,
+partiendo de la densidad ideal como valor inicial.
+
+---
+
+## Modelo físico — secuencia de cálculo
+
+En cada punto del rango de presiones se calculan las siguientes variables:
 
 | Paso | Variable | Fórmula |
 | ---- | -------- | ------- |
@@ -75,111 +176,111 @@ presión de descarga P_salida, en cada punto se calcula:
 | 2 | Temperatura estática T | `T = T₀ / [1 + (γ−1)/2 · M²]` |
 | 3 | Velocidad del sonido a | `a = √(γ R T)` |
 | 4 | Velocidad del flujo V | `V = √[2γR(T₀ − T) / (γ−1)]` |
-| 5 | Densidad ρ | `ρ = P / (R T)` &nbsp; *(ley del gas ideal)* |
-| 6 | Área transversal A | `A = ṁ / (ρ V)` &nbsp; *(ecuación de continuidad)* |
-
-### Variables de entrada del usuario
-
-| Símbolo | Descripción | Unidad |
-| ------- | ----------- | ------ |
-| P₀ | Presión de remanso en la entrada | kPa |
-| P_salida | Presión estática de descarga | kPa |
-| T₀ | Temperatura de remanso en la entrada | K |
-| ṁ | Gasto másico | kg/s |
-| γ | Razón de calores específicos Cp/Cv | — |
-| R | Constante específica del gas | J/(kg·K) |
-| N | Número de puntos de discretización | — |
+| 5 | Densidad ρ (tres modelos) | gas ideal / Van der Waals / Beattie-Bridgeman |
+| 6 | Área transversal A | `A = ṁ / (ρ V)` por cada modelo |
+| 7 | Radio equivalente R | `R = √(A / π)` por cada modelo |
 
 ---
 
 ## Variables calculadas
 
-El modelo produce un perfil de las siguientes variables a lo largo del rango de
-presiones especificado:
+| Variable | Unidad | Modelos |
+| -------- | ------ | ------- |
+| Presión estática | kPa | — |
+| Temperatura estática | K | — |
+| Velocidad del sonido | m/s | — |
+| Velocidad del flujo | m/s | — |
+| Número de Mach | — | — |
+| Densidad | kg/m³ | ideal, Van der Waals, Beattie-Bridgeman |
+| Área transversal | m² | ideal, Van der Waals, Beattie-Bridgeman |
+| Radio equivalente | m | ideal, Van der Waals, Beattie-Bridgeman |
+| Desviación densidad VdW | % | respecto al gas ideal |
+| Desviación densidad BB | % | respecto al gas ideal |
 
-| Variable | Símbolo | Descripción | Unidad |
-| -------- | ------- | ----------- | ------ |
-| Presión estática | P | Presión termodinámica local del gas en cada sección. Disminuye conforme el gas se expande hacia la salida. | kPa |
-| Temperatura estática | T | Temperatura del gas en el marco de referencia del fluido. Cae al convertirse entalpía en energía cinética. | K |
-| Velocidad | V | Velocidad axial del flujo calculada a partir de la caída de entalpía entre el estado total y el estático. | m/s |
-| Número de Mach | M | Relación entre la velocidad del flujo y la velocidad local del sonido. Aumenta monótonamente al disminuir la presión. | — |
-| Densidad | ρ | Masa por unidad de volumen del gas, obtenida mediante la ley del gas ideal. | kg/m³ |
-| Área de flujo | A | Sección transversal requerida por la ecuación de continuidad para el gasto másico dado. | m² |
-| Radio equivalente | R | Radio de una sección circular cuya área coincide con el área de flujo calculada. | m |
-
-### Radio equivalente de flujo
-
-El radio equivalente convierte el área de flujo en una dimensión geométrica
-intuitiva asumiendo que la sección transversal de la tobera es circular.
-
-**Supuesto geométrico:** la sección transversal es un círculo, por lo que:
-
-```math
-A = π R²
-```
-
-Despejando el radio:
-
-```math
-R = √(A / π)
-```
-
-Esta relación es la inversa directa de la fórmula del área del círculo.
-No requiere hipótesis adicionales sobre el flujo; sólo describe la geometría
-implícita de una tobera de revolución.
-
-> **Interpretación física:** El radio equivalente permite relacionar el
-> comportamiento termodinámico del flujo con la geometría requerida de la
-> tobera. Al ver cómo evoluciona R con la presión, el ingeniero puede estimar
-> directamente el diámetro de cada sección sin pasar por el área.
-
-**Nota:** en el punto de remanso (P = P₀, M = 0, V = 0) el área no está
-definida y, por tanto, el radio equivalente también se registra como `NaN`
-en esa fila del resultado.
+> El punto de remanso (P = P₀, M = 0, V = 0) no tiene velocidad definida;
+> área y radio se reportan como `NaN` en esa fila.
 
 ---
 
-## Supuestos del modelo
+## Gráficas disponibles
 
-1. **Flujo compresible ideal** — se aplican relaciones isentrópicas para flujo
-   1-D estacionario en una tobera de sección variable.
-2. **Modelo isentrópico simplificado** — proceso adiabático y sin irreversibilidades
-   (sin fricción ni ondas de choque).
-3. **Gas ideal** — γ, Cp y R constantes a lo largo del análisis (gas caloricamente
-   perfecto); no se modelan efectos de gas real ni disociación.
-4. **Sección transversal circular equivalente** — el radio equivalente se obtiene
-   de R = √(A/π); aplica exclusivamente a toberas de revolución.
-5. **Sin pérdidas viscosas** — no se modelan efectos de capa límite ni fricción
-   con la pared; la presión total se conserva perfectamente.
-6. **Sin transferencia de calor** — proceso completamente adiabático; T₀ se
-   conserva a lo largo de toda la tobera.
-7. **Presión de remanso P₀ constante** — no hay pérdidas de presión total aguas arriba.
-8. **Gasto másico constante** — conservación de masa en toda la tobera.
-9. **Punto de entrada en reposo** — en P = P₀ el Mach es 0; el área y el radio
-   equivalente son físicamente indefinidos y se reportan como NaN.
-10. **Cp del aire lineal** — aproximación `Cp = 1005 + 0.1 · (T − 300)` válida en
-    el rango 200–1500 K; no apta para temperaturas de disociación (> 2500 K).
-11. **Sin efectos de onda de choque** — el modelo no detecta ni corrige
-    discontinuidades por ondas de choque normales en la tobera divergente.
+### Perfil termodinámico
 
-> Los resultados tienen fines **académicos y de investigación**. No constituyen
-> diseño certificable ni deben emplearse en aplicaciones operacionales reales.
+- Presión estática vs Temperatura estática
+- Presión estática vs Velocidad del flujo
+- Presión estática vs Número de Mach
+- Presión estática vs Densidad ideal
+
+### Geometría equivalente
+
+- Presión estática vs Área ideal
+- Presión estática vs Radio ideal
+- Área vs Mach (los tres modelos)
+- Radio vs Mach (los tres modelos)
+- **Visualización 3D idealizada** — superficie de revolución construida a
+  partir del radio ideal calculado (48 ángulos de barrido, coloreada por presión).
+  No representa un modelo CAD real de la tobera.
+
+### Comparación de modelos
+
+- Densidad vs Presión (los tres modelos en una sola gráfica)
+- Desviación porcentual de densidad VdW y BB respecto al ideal
+- Área vs Presión (los tres modelos)
+- Radio vs Presión (los tres modelos)
+
+### Comparación normalizada
+
+Todas las variables normalizadas al rango [0, 1] (12 trazas) para comparar
+tendencias independientemente de sus unidades.
 
 ---
 
-## Stack tecnológico
+## Punto de muestra
 
-| Componente | Tecnología | Versión mínima |
-| ---------- | ---------- | -------------- |
-| Interfaz gráfica | [Streamlit](https://streamlit.io) | 1.35 |
-| Cálculo numérico | [NumPy](https://numpy.org) | 1.26 |
-| Tablas de resultados | [Pandas](https://pandas.pydata.org) | 2.2 |
-| Gráficas interactivas | [Plotly](https://plotly.com/python) | 5.22 |
-| Gráficas estáticas | [Matplotlib](https://matplotlib.org) | 3.8 |
-| Pruebas unitarias | [pytest](https://pytest.org) | 8.0 |
-| Lenguaje | Python | 3.10+ |
+La pestaña **Punto de muestra** permite inspeccionar en detalle una rebanada
+específica de la tobera seleccionando una presión objetivo. El programa
+localiza la fila del DataFrame cuya presión sea más cercana al valor indicado
+y muestra:
 
-> Véase también la sección [Créditos académicos](#créditos-académicos).
+- **Métricas del punto:** presión real, temperatura estática, velocidad, Mach.
+- **Comparación de modelos:** densidades, áreas, radios y desviaciones de los
+  tres modelos en esa sección.
+- **Tablas de iteraciones Newton-Raphson** para Van der Waals y Beattie-Bridgeman:
+  valor de ρₘ en cada iteración, residuo f(ρₘ), derivada y error.
+
+---
+
+## Caso de comprobación
+
+La pestaña **Punto de muestra** incluye un verificador automático que compara
+los resultados calculados contra los valores de referencia de la Tabla 8 del
+documento del proyecto.
+
+### Parámetros del caso de referencia
+
+| Parámetro | Valor |
+| --------- | ----- |
+| Presión de entrada P₀ | 220 kPa |
+| Presión de salida P_salida | 101.325 kPa |
+| Temperatura de entrada T₀ | 873 K |
+| Empuje F | 27 300 lbf |
+| Velocidad de crucero v | 850 km/h |
+| Presión de muestra P_m | 170 kPa |
+
+### Valores esperados en el punto de muestra
+
+| Variable | Valor esperado | Tolerancia |
+| -------- | -------------- | ---------- |
+| Gasto másico ṁ | 514.32 kg/s | ±0.5 kg/s |
+| Temperatura estática T | 811.00 K | ±1.0 K |
+| Velocidad del aire V | 353.01 m/s | ±1.0 m/s |
+| Número de Mach M | 0.6184 | ±0.005 |
+| Densidad ideal ρ_ideal | 0.73041 kg/m³ | ±0.001 kg/m³ |
+| Densidad Van der Waals ρ_VdW | 0.73011 kg/m³ | ±0.001 kg/m³ |
+| Densidad Beattie-Bridgeman ρ_BB | 0.72992 kg/m³ | ±0.001 kg/m³ |
+
+El verificador indica **OK** o **Revisar** para cada variable y muestra un
+resumen de cuántas pasan la comprobación.
 
 ---
 
@@ -194,16 +295,33 @@ proyecto_turboreactor/
 │
 ├── src/
 │   ├── __init__.py
-│   ├── calculations.py           # Relaciones isentrópicas, Mach, velocidad,
-│   │                             # densidad, área, tabla de resultados
-│   ├── gas_properties.py         # Propiedades del gas: densidad, velocidad del
-│   │                             # sonido, Cp, γ (ley de gas ideal)
-│   └── plotting.py               # Gráficas Plotly y Matplotlib
+│   ├── constants.py              # Constantes internas del aire y parámetros NR
+│   ├── calculations.py           # Relaciones isentrópicas, tabla de resultados,
+│   │                             # estimación del gasto másico
+│   ├── gas_properties.py         # Modelos de densidad: ideal, VdW, BB;
+│   │                             # Newton-Raphson con tablas de iteraciones
+│   └── plotting.py               # Gráficas Plotly (comparativas, 3D, normalizada)
+│
+├── assets/
+│   └── logos/                    # Logos institucionales IPN y ESIME
 │
 └── tests/
     ├── __init__.py
-    └── test_calculations.py      # Pruebas unitarias de todas las funciones
+    └── test_calculations.py      # 207 pruebas unitarias
 ```
+
+---
+
+## Stack tecnológico
+
+| Componente | Tecnología | Versión mínima |
+| ---------- | ---------- | -------------- |
+| Interfaz gráfica | [Streamlit](https://streamlit.io) | 1.35 |
+| Cálculo numérico | [NumPy](https://numpy.org) | 1.26 |
+| Tablas de resultados | [Pandas](https://pandas.pydata.org) | 2.2 |
+| Gráficas interactivas | [Plotly](https://plotly.com/python) | 5.22 |
+| Pruebas unitarias | [pytest](https://pytest.org) | 8.0 |
+| Lenguaje | Python | 3.10+ |
 
 ---
 
@@ -289,24 +407,18 @@ Streamlit abrirá automáticamente el navegador en `http://localhost:8501`.
 
 1. En el **panel lateral izquierdo**, introducir los parámetros de entrada:
    - Presión total de entrada P₀ y presión de salida.
-   - Temperatura total T₀ y gasto másico ṁ.
-   - Propiedades del gas: γ y R.
+   - Temperatura total T₀.
+   - Empuje del motor F [lbf] y velocidad de crucero v [km/h].
    - Número de puntos de discretización.
+   - Presión de muestra P_m [kPa] para el análisis de punto específico.
 2. Presionar el botón **Calcular**.
-3. Revisar las **métricas** en la parte superior: Mach máximo, velocidad máxima,
-   densidad inicial, área de salida y radio equivalente final.
-4. Explorar la **tabla de resultados** (primeras 20 filas visibles).
-5. Analizar los **perfiles termodinámicos** en las gráficas interactivas:
-   - Presión estática vs Velocidad
-   - Presión estática vs Número de Mach
-   - Presión estática vs Temperatura estática
-   - Presión estática vs Densidad
-   - Presión estática vs Área de flujo
-   - **Radio equivalente vs presión**
-6. Revisar la **comparación normalizada de tendencias**: todas las propiedades
-   (incluyendo el radio equivalente) normalizadas al rango [0, 1] para comparar
-   su evolución en la misma escala, independientemente de sus unidades.
-7. Descargar el resultado completo en formato CSV.
+3. Navegar por las seis pestañas de resultados:
+   - **Resultados principales** — métricas de resumen y tabla de primeras 20 filas.
+   - **Perfil termodinámico** — gráficas de T, V, M y ρ ideal vs presión, más comparación normalizada.
+   - **Geometría equivalente** — área y radio vs presión/Mach, más visualización 3D.
+   - **Comparación de modelos** — densidad, desviación, área y radio para los tres modelos.
+   - **Punto de muestra** — análisis detallado de la rebanada seleccionada con tablas Newton-Raphson y caso de comprobación.
+   - **Exportación CSV** — vista previa y descarga del DataFrame completo.
 
 ---
 
@@ -316,131 +428,85 @@ Streamlit abrirá automáticamente el navegador en `http://localhost:8501`.
 # Todas las pruebas
 pytest tests/
 
-# Con reporte de cobertura por módulo
+# Con reporte detallado
 pytest tests/ -v
 
-# Solo las pruebas de una función específica
+# Filtrar por función
 pytest tests/ -k "density"
 pytest tests/ -k "mach"
-pytest tests/ -k "pressure_ratio"
+pytest tests/ -k "beattie"
+pytest tests/ -k "van_der_waals"
 ```
 
 Las pruebas unitarias cubren:
 
-**`gas_properties`**
-
-- `calculate_density`, `calculate_speed_of_sound`, `calculate_cp_air`, `calculate_gamma`
-
-**`calculations`**
-
-- `generate_pressure_range`, `calculate_velocity_from_mach`, `calculate_mach_number`
-- `calculate_flow_area`, `calculate_radius_from_area`, `build_results_table`
-- `calculate_static_temperature`, `calculate_static_pressure`
-- `calculate_velocity_from_temperature`, `calculate_mach_from_pressure_ratio`
-
-Cada función tiene pruebas de:
-
-- **Caso válido** con valor numérico conocido.
-- **Propiedades físicas** (monotonicidad, proporcionalidad, roundtrip).
-- **Casos de error** con `ValueError` esperado para entradas inválidas.
+- Constantes en `src/constants.py`
+- Conversión de unidades y estimación de gasto másico
+- Densidad ideal molar, Van der Waals y Beattie-Bridgeman
+- Tablas de iteraciones Newton-Raphson
+- Integración de los tres modelos en `build_results_table`
+- Gráficas y funciones de geometría
 
 ---
 
 ## Cómo exportar el CSV
 
 1. Ejecutar la app y presionar **Calcular**.
-2. Hacer clic en el botón **Descargar CSV completo** que aparece bajo la tabla.
-3. El archivo `turbofan_nozzle_results.csv` se guardará en la carpeta de descargas
-   del navegador.
+2. Ir a la pestaña **Exportación CSV**.
+3. Hacer clic en **Descargar CSV completo**.
+4. El archivo `turbofan_nozzle_results.csv` se guardará en la carpeta de
+   descargas del navegador.
 
-### Columnas del CSV exportado
-
-| Columna | Descripción | Unidad |
-| ------- | ----------- | ------ |
-| `pressure_kpa` | Presión estática local P | kPa |
-| `static_temperature_k` | Temperatura estática local T | K |
-| `speed_of_sound_m_s` | Velocidad del sonido local a | m/s |
-| `velocity_m_s` | Velocidad del flujo V | m/s |
-| `mach_number` | Número de Mach local M | — |
-| `density_kg_m3` | Densidad del gas ρ | kg/m³ |
-| `flow_area_m2` | Área transversal de flujo A | m² |
-| `radius_m` | Radio equivalente de sección circular R | m |
-
-> La primera fila tiene `flow_area_m2 = NaN` y `radius_m = NaN` porque en
-> P = P₀ el fluido está en reposo (M = 0, V = 0) y el área es indefinida.
+El CSV incluye columnas para los tres modelos de densidad, área y radio,
+además de las desviaciones porcentuales respecto al gas ideal.
 
 ---
 
-## Limitaciones actuales
+## Limitaciones técnicas
 
-- **Modelo aún idealizado** — los resultados representan el límite teórico
-  isentrópico; las condiciones reales de operación siempre difieren por efectos
-  no modelados.
-- **Sin pérdidas viscosas** — no se consideran fricción en la pared ni capa
-  límite; la presión total se conserva perfectamente, lo que sobreestima la
-  velocidad y el empuje en diseños reales.
-- **Sin transferencia de calor** — el proceso se modela como completamente
-  adiabático; en toberas refrigeradas o en presencia de flujo de calor hacia
-  la pared esto introduce error significativo.
-- **Solo secciones circulares** — el radio equivalente asume geometría de
-  revolución. Toberas de sección rectangular, elíptica o tipo "slot" no
-  pueden representarse con esta formulación.
-- **Sin ondas de choque** — el modelo no detecta ni modela discontinuidades.
-  Los resultados en condiciones supersónicas fuertes pueden no ser físicamente
-  representativos sin verificar el régimen de operación.
-- **γ y R constantes** — no se modela la variación de propiedades con la
-  temperatura (gas caloricamente imperfecto). Esto introduce error a temperaturas
-  muy altas (> 1500 K) o en presencia de disociación.
-- **Flujo 1-D** — no se capturan efectos de capa límite, perfil de velocidades
-  radial ni separación del flujo.
-- **Sin geometría explícita** — la tobera no tiene forma definida; el análisis
-  se realiza sobre el rango de presiones, no sobre coordenadas axiales.
-- **Temperatura constante** — T₀ se trata como uniforme en toda la entrada;
-  no se modela variación radial de temperatura.
-- **Sin análisis de empuje** — `analyze_nozzle` aún no está implementada; el
-  cálculo de empuje bruto y evaluación de ahogamiento están pendientes.
-- **`flow_area_m2` y `radius_m` = NaN en el punto inicial** — consecuencia del
-  punto de remanso donde V = 0; deben omitirse al graficar o analizar estas columnas.
+- **Modelo académico simplificado** — los resultados representan el límite
+  teórico isentrópico; las condiciones reales siempre difieren.
+- **No representa certificación aeronáutica** — no deben usarse para diseño
+  operacional real, homologación ni toma de decisiones de seguridad.
+- **Sin pérdidas viscosas** — no se modelan fricción en la pared ni capa
+  límite; la presión total se conserva perfectamente.
+- **Sin transferencia de calor** — proceso completamente adiabático; T₀ es
+  constante a lo largo de toda la tobera.
+- **Sin ondas de choque** — el modelo no detecta ni modela discontinuidades;
+  los resultados en regímenes supersónicos fuertes pueden no ser representativos.
+- **γ y cp constantes** — en esta versión no se modela la variación de
+  propiedades con la temperatura (gas caloricamente imperfecto). Esto introduce
+  error a temperaturas muy altas (> 1 500 K) o en presencia de disociación.
+- **Visualización 3D idealizada** — la superficie de revolución es una
+  representación geométrica equivalente construida a partir del radio ideal
+  calculado; no representa un modelo CAD real de la tobera.
+- **ṁ = F/v es una aproximación simplificada** — no sustituye el balance
+  completo de cantidad de movimiento de una tobera real.
+- **Flujo 1-D** — no se capturan efectos de perfil de velocidades radial,
+  separación del flujo ni geometría tridimensional real.
+- **Punto de entrada en reposo** — en P = P₀ el fluido está en reposo
+  (M = 0, V = 0); el área y el radio se reportan como `NaN` en esa fila.
 
 ---
 
-## Próximos pasos técnicos
+## Créditos académicos
 
-### Física y modelo
+| Campo | Detalle |
+| ----- | ------- |
+| **Proyecto** | Cálculo y análisis termodinámico de flujo compresible de aire en una tobera convergente-divergente de un turborreactor de 27,300 lbf de empuje, considerando modelos de gas ideal y gas real en condiciones de crucero |
+| **Institución** | Instituto Politécnico Nacional |
+| **Escuela** | ESIME Azcapotzalco |
+| **Carrera** | Ingeniería Mecánica |
+| **Periodo** | 2026-1 |
+| **Versión** | v2.0 MVP Académico Comparativo |
 
-- [ ] **Flujo ahogado (choking flow)** — detectar automáticamente cuándo la
-      garganta alcanza M = 1 y limitar el cálculo al régimen subsónico correcto
-      cuando la contrapresión supera el valor crítico.
-- [ ] **Área crítica A\*** — calcular y mostrar el área de la garganta donde
-      M = 1, como referencia de diseño fundamental de la tobera.
-- [ ] **Relaciones A/A\*** — implementar `mach_from_area_ratio` para obtener
-      el número de Mach a partir de la razón de área local respecto a la
-      garganta, habilitando el análisis geométrico completo de la tobera.
-- [ ] **Régimen supersónico** — extender el modelo para cubrir la rama
-      supersónica (M > 1) de la relación A/A\*, incluyendo la detección de
-      la condición de sobre- y sub-expansión en la salida.
-- [ ] Implementar `analyze_nozzle`: cálculo completo de empuje bruto, verificación
-      de ahogamiento y clasificación del tipo de tobera.
-- [ ] Agregar modelo de onda de choque normal para condiciones de sub-expansión
-      en toberas convergentes-divergentes.
-- [ ] Incorporar propiedades variables con la temperatura (tablas de gas real
-      o polinomios de la NASA para Cp(T)).
+### Estudiantes
 
-### Ingeniería de software
+| Nombre | Rol |
+| ------ | --- |
+| Pérez López José Raúl | Desarrollo y análisis |
+| Escobedo Guerrero Oscar David | Desarrollo y análisis |
 
-- [ ] Completar implementación de `get_air_properties` y
-      `get_combustion_gas_properties` con correlaciones publicadas.
-- [ ] Agregar cobertura de pruebas con `pytest-cov` y reporte de porcentaje.
-- [ ] Implementar `plot_mach_profile`, `plot_pressure_profile`,
-      `plot_temperature_profile` y `plot_results_summary` en Matplotlib.
-- [ ] Separar la lógica de la app en funciones para facilitar pruebas de
-      integración de la interfaz.
+### Stack tecnológico del proyecto
 
-### Interfaz y experiencia de usuario
-
-- [ ] Agregar selector de tipo de gas (aire, gas de combustión) para cargar
-      propiedades preconfiguradas.
-- [ ] Incluir gráfica de perfil geométrico (área vs posición axial) cuando
-      se implemente la relación A/A*.
-- [ ] Permitir comparar dos condiciones de operación en la misma gráfica.
-- [ ] Agregar exportación a PDF del reporte completo.
+Desarrollado con **Python**, **Streamlit**, **NumPy**, **Pandas** y **Plotly**.

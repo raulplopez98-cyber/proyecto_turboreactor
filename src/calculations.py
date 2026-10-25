@@ -13,7 +13,29 @@ from dataclasses import dataclass
 import math
 import numpy as np
 import pandas as pd
-from src.gas_properties import GasProperties, calculate_density, calculate_speed_of_sound
+from src.constants import (
+    LBF_TO_NEWTON,
+    KMH_TO_MPS,
+    UNIVERSAL_GAS_CONSTANT_J_MOL_K,
+    MOLAR_MASS_AIR_KG_MOL,
+    VAN_DER_WAALS_A_AIR,
+    VAN_DER_WAALS_B_AIR,
+    BEATTIE_BRIDGEMAN_A0_AIR,
+    BEATTIE_BRIDGEMAN_A_AIR,
+    BEATTIE_BRIDGEMAN_B0_AIR,
+    BEATTIE_BRIDGEMAN_B_AIR,
+    BEATTIE_BRIDGEMAN_C_AIR,
+    NEWTON_RAPHSON_TOLERANCE,
+    NEWTON_RAPHSON_MAX_ITERATIONS,
+)
+from src.gas_properties import (
+    GasProperties,
+    calculate_density,
+    calculate_speed_of_sound,
+    calculate_ideal_gas_density_molar,
+    calculate_van_der_waals_density,
+    calculate_beattie_bridgeman_density,
+)
 
 
 @dataclass
@@ -487,9 +509,8 @@ def build_results_table(
     Retorna
     -------
     pd.DataFrame
-        Tabla con columnas: pressure_kpa, static_temperature_k,
-        speed_of_sound_m_s, velocity_m_s, mach_number, density_kg_m3,
-        flow_area_m2, radius_m.
+        Tabla con columnas de compatibilidad (density_kg_m3, flow_area_m2, radius_m)
+        más las columnas extendidas de los tres modelos de densidad y sus desviaciones.
     """
     # Paso 0: barrido de presiones estáticas de P₀ hasta P_salida
     pressures = generate_pressure_range(inlet_pressure_kpa, outlet_pressure_kpa, num_points)
@@ -518,33 +539,81 @@ def build_results_table(
         for t in static_temps
     ])
 
-    # Paso 5: densidad local ρ = P/(R T) con P en Pa
-    densities = np.array([
-        calculate_density(p, t, gas_constant)
+    # Paso 5: densidades con los tres modelos de ecuación de estado
+    #   a) Gas ideal en formulación molar: ρ = P·M/(Rᵤ·T)
+    densities_ideal = np.array([
+        calculate_ideal_gas_density_molar(p, t, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL)
         for p, t in zip(pressures, static_temps)
     ])
 
-    # Paso 6: área transversal A = ṁ/(ρ V); indefinida cuando V=0 (punto de remanso)
-    flow_areas = np.array([
-        calculate_flow_area(mass_flow_rate, rho, v) if v > 0.0 else np.nan
-        for rho, v in zip(densities, velocities)
+    #   b) Van der Waals: resuelto con Newton-Raphson
+    densities_vdw = np.array([
+        calculate_van_der_waals_density(
+            p, t, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL,
+            VAN_DER_WAALS_A_AIR, VAN_DER_WAALS_B_AIR,
+            NEWTON_RAPHSON_TOLERANCE, NEWTON_RAPHSON_MAX_ITERATIONS,
+        )
+        for p, t in zip(pressures, static_temps)
     ])
 
-    # Paso 7: radio equivalente R = √(A/π); NaN donde el área no está definida
-    radii = np.array([
-        calculate_radius_from_area(a) if not np.isnan(a) else np.nan
-        for a in flow_areas
+    #   c) Beattie-Bridgeman: resuelto con Newton-Raphson y derivada numérica central
+    densities_bb = np.array([
+        calculate_beattie_bridgeman_density(
+            p, t, UNIVERSAL_GAS_CONSTANT_J_MOL_K, MOLAR_MASS_AIR_KG_MOL,
+            BEATTIE_BRIDGEMAN_A0_AIR, BEATTIE_BRIDGEMAN_A_AIR,
+            BEATTIE_BRIDGEMAN_B0_AIR, BEATTIE_BRIDGEMAN_B_AIR,
+            BEATTIE_BRIDGEMAN_C_AIR,
+            NEWTON_RAPHSON_TOLERANCE, NEWTON_RAPHSON_MAX_ITERATIONS,
+        )
+        for p, t in zip(pressures, static_temps)
     ])
+
+    # Paso 6: áreas transversales A = ṁ/(ρ V); NaN cuando V=0 (punto de remanso)
+    def _area_or_nan(rho: float, v: float) -> float:
+        return calculate_flow_area(mass_flow_rate, rho, v) if v > 0.0 else np.nan
+
+    flow_areas_ideal = np.array([_area_or_nan(r, v) for r, v in zip(densities_ideal, velocities)])
+    flow_areas_vdw   = np.array([_area_or_nan(r, v) for r, v in zip(densities_vdw,   velocities)])
+    flow_areas_bb    = np.array([_area_or_nan(r, v) for r, v in zip(densities_bb,     velocities)])
+
+    # Paso 7: radios equivalentes R = √(A/π); NaN donde el área no está definida
+    def _radius_or_nan(area: float) -> float:
+        return calculate_radius_from_area(area) if not np.isnan(area) else np.nan
+
+    radii_ideal = np.array([_radius_or_nan(a) for a in flow_areas_ideal])
+    radii_vdw   = np.array([_radius_or_nan(a) for a in flow_areas_vdw])
+    radii_bb    = np.array([_radius_or_nan(a) for a in flow_areas_bb])
+
+    # Paso 8: desviaciones porcentuales de los modelos reales respecto al gas ideal
+    vdw_deviation = (densities_vdw - densities_ideal) / densities_ideal * 100.0
+    bb_deviation  = (densities_bb  - densities_ideal) / densities_ideal * 100.0
 
     return pd.DataFrame({
-        "pressure_kpa": pressures,
+        # ── Cinemática y termodinámica isentrópica ──────────────────────────
+        "pressure_kpa":        pressures,
         "static_temperature_k": static_temps,
-        "speed_of_sound_m_s": speeds_of_sound,
-        "velocity_m_s": velocities,
-        "mach_number": machs,
-        "density_kg_m3": densities,
-        "flow_area_m2": flow_areas,
-        "radius_m": radii,
+        "speed_of_sound_m_s":  speeds_of_sound,
+        "velocity_m_s":        velocities,
+        "mach_number":         machs,
+        # ── Columnas de compatibilidad (apuntan al modelo ideal) ────────────
+        "density_kg_m3":  densities_ideal,
+        "flow_area_m2":   flow_areas_ideal,
+        "radius_m":       radii_ideal,
+        # ── Densidades por modelo ───────────────────────────────────────────
+        "density_ideal_kg_m3": densities_ideal,
+        "density_vdw_kg_m3":   densities_vdw,
+        "density_bb_kg_m3":    densities_bb,
+        # ── Áreas por modelo ────────────────────────────────────────────────
+        "flow_area_ideal_m2": flow_areas_ideal,
+        "flow_area_vdw_m2":   flow_areas_vdw,
+        "flow_area_bb_m2":    flow_areas_bb,
+        # ── Radios equivalentes por modelo ──────────────────────────────────
+        "radius_ideal_m": radii_ideal,
+        "radius_vdw_m":   radii_vdw,
+        "radius_bb_m":    radii_bb,
+        # ── Desviaciones porcentuales respecto al gas ideal ─────────────────
+        "vdw_density_deviation_percent": vdw_deviation,
+        "bb_density_deviation_percent":  bb_deviation,
     })
 
 
@@ -763,6 +832,92 @@ def calculate_mach_from_pressure_ratio(
     return math.sqrt(
         (2.0 / (gamma - 1.0)) * (pressure_ratio ** ((gamma - 1.0) / gamma) - 1.0)
     )
+
+
+def convert_lbf_to_newton(thrust_lbf: float) -> float:
+    """Convierte una fuerza de libras-fuerza a newtons.
+
+    Parámetros
+    ----------
+    thrust_lbf : float
+        Fuerza en libras-fuerza [lbf]. Debe ser > 0.
+
+    Retorna
+    -------
+    float
+        Fuerza equivalente en newtons [N].
+
+    Excepciones
+    -----------
+    ValueError
+        Si thrust_lbf <= 0.
+    """
+    if thrust_lbf <= 0:
+        raise ValueError(f"thrust_lbf must be > 0, got {thrust_lbf}.")
+    return thrust_lbf * LBF_TO_NEWTON
+
+
+def convert_kmh_to_mps(speed_kmh: float) -> float:
+    """Convierte una velocidad de kilómetros por hora a metros por segundo.
+
+    Parámetros
+    ----------
+    speed_kmh : float
+        Velocidad en kilómetros por hora [km/h]. Debe ser > 0.
+
+    Retorna
+    -------
+    float
+        Velocidad equivalente en metros por segundo [m/s].
+
+    Excepciones
+    -----------
+    ValueError
+        Si speed_kmh <= 0.
+    """
+    if speed_kmh <= 0:
+        raise ValueError(f"speed_kmh must be > 0, got {speed_kmh}.")
+    return speed_kmh * KMH_TO_MPS
+
+
+def estimate_mass_flow_rate(thrust_lbf: float, cruise_speed_kmh: float) -> float:
+    """Estima el gasto másico a partir del empuje y la velocidad de crucero.
+
+    Estimación académica simplificada
+    ----------------------------------
+    Se aplica la relación ṁ = F / v, que se obtiene de la ecuación de cantidad
+    de movimiento bajo el supuesto de que toda la fuerza proviene del cambio de
+    cantidad de movimiento del flujo. Esta aproximación no incluye el término
+    de presión en la salida ni la diferencia entre velocidades de entrada y salida,
+    por lo que es válida únicamente como primera estimación en contextos académicos.
+
+    No debe utilizarse como sustituto del balance completo de cantidad de
+    movimiento de una tobera real.
+
+    Fórmula
+    -------
+    ṁ = F [N] / v [m/s]
+
+    Parámetros
+    ----------
+    thrust_lbf : float
+        Empuje del motor en libras-fuerza [lbf]. Debe ser > 0.
+    cruise_speed_kmh : float
+        Velocidad de crucero en kilómetros por hora [km/h]. Debe ser > 0.
+
+    Retorna
+    -------
+    float
+        Gasto másico estimado ṁ [kg/s].
+
+    Excepciones
+    -----------
+    ValueError
+        Si thrust_lbf <= 0 o cruise_speed_kmh <= 0.
+    """
+    thrust_n = convert_lbf_to_newton(thrust_lbf)
+    speed_mps = convert_kmh_to_mps(cruise_speed_kmh)
+    return thrust_n / speed_mps
 
 
 def analyze_nozzle(inputs: NozzleInputs) -> NozzleResults:
